@@ -211,6 +211,8 @@ export type DungeonStat = {
 	runs: number;
 	complete: number;
 	fastest_ms: number | null;
+	fastest_run_id: number | null;
+	fastest_players: string[];
 	kills: number;
 	wipes: number;
 	players: number;

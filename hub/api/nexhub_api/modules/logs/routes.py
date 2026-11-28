@@ -212,6 +212,8 @@ class DungeonStat(BaseModel):
     runs: int
     complete: int
     fastest_ms: int | None  # schnellster vollständiger Run
+    fastest_run_id: int | None = None  # dieser Run
+    fastest_players: list[str] = []  # seine Spieler, wie in RunOut.players
     kills: int
     wipes: int
     players: int  # verschiedene Spielernamen
@@ -234,12 +236,13 @@ async def list_dungeons(request: Request, user: CurrentUser, db: DB, since_ms: i
 
 
 async def _dungeon_stats(db: DB, since_ms: int | None, info: dict) -> list[DungeonStat]:
-    query = select(Run.dungeon_id, Run.dungeon, Run.difficulty, Run.start_ms, Run.end_ms, Run.complete, Run.summary)
+    query = select(Run.dungeon_id, Run.dungeon, Run.difficulty, Run.start_ms, Run.end_ms, Run.complete, Run.summary,
+                   Run.id)
     if since_ms is not None:
         query = query.where(Run.start_ms >= since_ms)
     stats: dict[int, dict] = {}
     names: dict[int, set[str]] = {}
-    for dungeon_id, dungeon, difficulty, start, end, complete, summary in (await db.execute(query)).all():
+    for dungeon_id, dungeon, difficulty, start, end, complete, summary, run_id in (await db.execute(query)).all():
         name, tier = dungeon_names(dungeon_id, dungeon, difficulty, info)
         s = stats.setdefault(dungeon_id, dict(dungeon_id=dungeon_id, dungeon=name, difficulty=tier,
                                               category=(info.get(dungeon_id) or (None, None, None))[2],
@@ -250,7 +253,9 @@ async def _dungeon_stats(db: DB, since_ms: int | None, info: dict) -> list[Dunge
         s["last_ms"] = max(s["last_ms"], start)
         if complete:
             s["complete"] += 1
-            s["fastest_ms"] = min(s["fastest_ms"] or end - start, end - start)
+            if s["fastest_ms"] is None or end - start < s["fastest_ms"]:
+                s.update(fastest_ms=end - start, fastest_run_id=run_id,
+                         fastest_players=[p["name"] for p in summary.get("players", [])])
         for b in summary.get("bosses", []):
             s["kills" if b.get("killed") else "wipes"] += 1
         names.setdefault(dungeon_id, set()).update(p["name"] for p in summary.get("players", []))

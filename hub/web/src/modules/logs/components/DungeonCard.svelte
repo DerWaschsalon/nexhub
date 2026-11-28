@@ -10,6 +10,12 @@
 
 	const rate = $derived(killRate(group.kills, group.wipes));
 	const image = $derived(dungeonImage(group.name));
+	// Wer die Bestzeit gelaufen ist: zwei Namen und „+n“, alle im Tooltip
+	const who = $derived(
+		group.fastest_players.length > 2
+			? `${group.fastest_players.slice(0, 2).join(', ')} +${group.fastest_players.length - 2}`
+			: group.fastest_players.join(', ')
+	);
 	const last = $derived(new Date(group.last_ms).toLocaleDateString(i18n.locale, { day: '2-digit', month: '2-digit', year: 'numeric' }));
 </script>
 
@@ -37,6 +43,9 @@
 		<span><b class="num best">{group.fastest_ms != null ? formatDuration(group.fastest_ms) : '–'}</b><small>{t('logs.dungeons.best')}</small></span>
 		<span><b class="num">{rate != null ? `${rate} %` : '–'}</b><small>{t('logs.dungeons.rate')}</small></span>
 	</span>
+	{#if who}
+		<span class="who" title={group.fastest_players.join(', ')}>{t('logs.dungeons.bestBy', { names: who })}</span>
+	{/if}
 	<span class="bar" aria-hidden="true"><span style:width="{rate ?? 0}%"></span></span>
 	<span class="foot">
 		<span>
@@ -172,6 +181,15 @@
 	small {
 		font-size: 12px;
 		color: var(--faint);
+	}
+	.who {
+		position: relative;
+		margin-top: -8px;
+		font-size: 12px;
+		color: var(--dim);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	.bar {
 		display: block;

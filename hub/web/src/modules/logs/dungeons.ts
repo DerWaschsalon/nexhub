@@ -66,6 +66,9 @@ export type DungeonGroup = {
 	kills: number;
 	wipes: number;
 	fastest_ms: number | null;
+	/** Run und Spieler der Bestzeit (über alle Schwierigkeiten); ohne Bestzeit null und leer */
+	fastest_run_id: number | null;
+	fastest_players: string[];
 	players: number;
 	last_ms: number;
 };
@@ -84,7 +87,9 @@ export function groupDungeons(all: DungeonStat[], period: DungeonStat[]): Dungeo
 			return [{ ...p, difficulty: p.difficulty ?? s.difficulty, stage: i + 1, only: ordered.length === 1 }];
 		});
 		if (!tiers.length) continue;
-		const fastest = tiers.map((t) => t.fastest_ms).filter((x): x is number => x != null);
+		const best = tiers
+			.filter((t) => t.fastest_ms != null)
+			.reduce<Tier | null>((a, t) => (a == null || t.fastest_ms! < a.fastest_ms! ? t : a), null);
 		groups.push({
 			name,
 			solo: Math.max(...stats.map((s) => s.players)) <= SOLO_PLAYERS,
@@ -92,7 +97,9 @@ export function groupDungeons(all: DungeonStat[], period: DungeonStat[]): Dungeo
 			runs: sum(tiers, 'runs'),
 			kills: sum(tiers, 'kills'),
 			wipes: sum(tiers, 'wipes'),
-			fastest_ms: fastest.length ? Math.min(...fastest) : null,
+			fastest_ms: best?.fastest_ms ?? null,
+			fastest_run_id: best?.fastest_run_id ?? null,
+			fastest_players: best?.fastest_players ?? [],
 			players: Math.max(...tiers.map((t) => t.players)),
 			last_ms: Math.max(...tiers.map((t) => t.last_ms))
 		});
