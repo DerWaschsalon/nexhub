@@ -6,12 +6,13 @@ Gerechnet wird beim Aufruf aus den Zusammenfassungen der Runs; es sind wenige hu
 """
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from pydantic import BaseModel
 from sqlalchemy import select
 
 from ...deps import DB, CurrentUser
 from ..logs.models import Run
+from ..logs.routes import dungeon_info, dungeon_names
 from .table import MIN_KILLS, table
 
 router = APIRouter(prefix="/api/loot", tags=["runs"])
@@ -47,14 +48,18 @@ class Loot(BaseModel):
 
 
 @router.get("")
-async def loot(user: CurrentUser, db: DB) -> Loot:
+async def loot(request: Request, user: CurrentUser, db: DB) -> Loot:
     rows = (await db.execute(select(Run.dungeon_id, Run.dungeon, Run.difficulty, Run.summary)
                              .order_by(Run.start_ms))).all()
     by_dungeon: dict[int, list] = {}
     for row in rows:
         if row.summary.get("loot_tracked"):
             by_dungeon.setdefault(row.dungeon_id, []).append(row)
-    dungeons = [Dungeon(dungeon_id=dungeon_id, dungeon=runs[-1].dungeon, difficulty=runs[-1].difficulty,
-                        runs=len(runs), bosses=[Boss(**b) for b in table([r.summary for r in runs])])
-                for dungeon_id, runs in by_dungeon.items()]
+    info = dungeon_info(request)
+    dungeons = []
+    for dungeon_id, runs in by_dungeon.items():
+        # Name wie auf der Runs-Seite: Abyss Logs, sonst die eigene Tabelle statt „Dungeon <ID>“
+        name, difficulty = dungeon_names(dungeon_id, runs[-1].dungeon, runs[-1].difficulty, info)
+        dungeons.append(Dungeon(dungeon_id=dungeon_id, dungeon=name, difficulty=difficulty, runs=len(runs),
+                                bosses=[Boss(**b) for b in table([r.summary for r in runs])]))
     return Loot(min_kills=MIN_KILLS, dungeons=sorted(dungeons, key=lambda d: d.dungeon))
