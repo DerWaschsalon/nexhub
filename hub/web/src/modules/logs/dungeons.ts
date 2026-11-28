@@ -108,6 +108,28 @@ export const matchesKind = (g: DungeonGroup, kind: Kind) => kind === 'alle' || (
 export const killRate = (kills: number, wipes: number): number | null =>
 	kills + wipes ? Math.round((100 * kills) / (kills + wipes)) : null;
 
+/** Bilder der Dungeons (static/dungeons/, eigene Screenshots aus dem Auswahlfenster des Spiels, ohne Oberfläche).
+ * Zugeordnet über ein Stichwort im Namen von Abyss Logs, damit kleine Namensänderungen nicht stören. */
+const DUNGEON_IMAGES: [string, string][] = [
+	['arkanis', 'arkanis'],
+	['corroded', 'corroded'],
+	['deus', 'deus'],
+	['draupnir', 'draupnir'],
+	['fire temple', 'fire-temple'],
+	['horn', 'horn-den'],
+	['krao', 'krao-cave'],
+	['ludra', 'ludra'],
+	['urugugu', 'urugugu'],
+	['vakron', 'vakron']
+];
+
+/** Adresse des Bilds eines Dungeons, null ohne Bild */
+export function dungeonImage(name: string): string | null {
+	const n = name.toLowerCase();
+	const hit = DUNGEON_IMAGES.find(([key]) => n.includes(key));
+	return hit ? `/dungeons/${hit[1]}.webp` : null;
+}
+
 /** Farbton eines Dungeons, fest aus dem Namen: jeder Dungeon leuchtet in seiner Farbe */
 export function dungeonHue(name: string): number {
 	let h = 0;
