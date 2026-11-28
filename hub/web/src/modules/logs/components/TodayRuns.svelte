@@ -9,7 +9,7 @@
 	import ParseValue from '#modules/parses/components/ParseValue.svelte';
 	import type { RunListItem } from '../api.ts';
 	import { classInfo } from '../classes.ts';
-	import { dungeonHref, dungeonHue, groupDungeons, killRate, sinceMs, type DungeonStat } from '../dungeons.ts';
+	import { dungeonHref, dungeonHue, dungeonImage, groupDungeons, killRate, sinceMs, type DungeonStat } from '../dungeons.ts';
 	import TierLabel from './TierLabel.svelte';
 
 	const TOP = 3;
@@ -28,6 +28,11 @@
 	]);
 	const date = (ms: number) => new Date(ms).toLocaleDateString(i18n.locale, { day: '2-digit', month: '2-digit' });
 	const time = (ms: number) => new Date(ms).toLocaleTimeString(i18n.locale, { hour: '2-digit', minute: '2-digit' });
+	/** Bild des Dungeons als CSS-Wert für --art (Hintergrund der Zeile oder Karte), ohne Bild nichts */
+	const art = (dungeon: string) => {
+		const src = dungeonImage(dungeon);
+		return src ? `url(${src})` : undefined;
+	};
 </script>
 
 {#await load then [runs, all, stats, top, legions, hall]}
@@ -40,10 +45,10 @@
 				{legions?.legions.length ? t('logs.today.label', { guild: legions.legions.join(', ') }) : t('logs.today.labelNoGuild')}
 			</span>
 			<span class="chips">
-				<span class="chip"><b class="num">{runs.length}</b> {t('logs.today.runs')}</span>
-				<span class="chip"><b class="num ok">{kills}</b> {t('logs.today.kills')}</span>
-				{#if rate != null}<span class="chip"><b class="num accent">{rate} %</b></span>{/if}
-				<span class="chip"><b class="num">{minutes >= 60 ? (minutes / 60).toFixed(1).replace('.', ',') : minutes}</b> {minutes >= 60 ? 'h' : 'min'}</span>
+				<span class="chip"><b class="tn">{runs.length}</b> {t('logs.today.runs')}</span>
+				<span class="chip"><b class="tn ok">{kills}</b> {t('logs.today.kills')}</span>
+				{#if rate != null}<span class="chip"><b class="tn accent">{rate} %</b></span>{/if}
+				<span class="chip"><b class="tn">{minutes >= 60 ? (minutes / 60).toFixed(1).replace('.', ',') : minutes}</b> {minutes >= 60 ? 'h' : 'min'}</span>
 			</span>
 		</div>
 
@@ -53,8 +58,9 @@
 				<div class="hall-list">
 					{#each hall.entries as p, i (p.name)}
 						{@const info = classInfo(p.cls)}
-						<a class="fame" href="/hub/runs/{p.run_id}/kampf/{encodeURIComponent(p.fight)}">
-							<span class="place num">{i + 1}</span>
+						<a class="fame" class:art={art(p.dungeon)} style:--art={art(p.dungeon)}
+							href="/hub/runs/{p.run_id}/kampf/{encodeURIComponent(p.fight)}">
+							<span class="place tn">{i + 1}</span>
 							<b class="big"><ParseValue value={p.eu} /></b>
 							<span class="two">
 								<strong style:color={info?.color}>
@@ -76,7 +82,8 @@
 						<h3>{t('logs.today.topShort')}</h3>
 						{#each top as p (p.name)}
 							{@const info = classInfo(p.cls)}
-							<a class="row parse" href="/hub/runs/{p.run_id}/kampf/{encodeURIComponent(p.fight)}">
+							<a class="row parse" class:art={art(p.dungeon)} style:--art={art(p.dungeon)}
+								href="/hub/runs/{p.run_id}/kampf/{encodeURIComponent(p.fight)}">
 								<b class="value"><ParseValue value={p.eu} /></b>
 								{#if info}<img src={info.icon} alt={info.label} width="20" height="20" />{:else}<span></span>{/if}
 								<span class="two">
@@ -92,15 +99,15 @@
 				<section>
 					<h3>{t('logs.today.played')}</h3>
 					{#each groupDungeons(all, stats) as g (g.name)}
-						<a class="row dungeon" href={dungeonHref(g.name, 'heute')}>
+						<a class="row dungeon" class:art={art(g.name)} style:--art={art(g.name)} href={dungeonHref(g.name, 'heute')}>
 							<i style:--hue={dungeonHue(g.name)} aria-hidden="true"></i>
 							<span class="two">
 								<strong>{g.name}</strong>
 								<small>{#each g.tiers as tier, i (tier.dungeon_id)}{i ? ', ' : ''}<TierLabel {tier} />{/each}</small>
 							</span>
 							<span class="two end">
-								<span class="num">{t('logs.today.runsN', { n: g.runs })}</span>
-								{#if g.fastest_ms != null}<small class="num ok">{formatDuration(g.fastest_ms)}</small>{/if}
+								<span class="tn">{g.runs === 1 ? t('logs.today.runs1') : t('logs.today.runsN', { n: g.runs })}</span>
+								{#if g.fastest_ms != null}<small class="tn ok">{formatDuration(g.fastest_ms)}</small>{/if}
 							</span>
 						</a>
 					{/each}
@@ -108,13 +115,13 @@
 				<section>
 					<h3>{t('logs.today.latest')}</h3>
 					{#each runs.slice(0, RUNS) as run (run.id)}
-						<a class="row run" href="/hub/runs/{run.id}">
-							<small class="num">{time(run.start_ms)}</small>
+						<a class="row run" class:art={art(run.dungeon)} style:--art={art(run.dungeon)} href="/hub/runs/{run.id}">
+							<small class="tn">{time(run.start_ms)}</small>
 							<span class="name">{run.dungeon}</span>
 							<span class="pips">
 								{#each run.results as killed, i (i)}<i class:kill={killed}></i>{/each}
 							</span>
-							<span class="num dur">{formatDuration(run.end_ms - run.start_ms)}</span>
+							<span class="tn dur">{formatDuration(run.end_ms - run.start_ms)}</span>
 						</a>
 					{/each}
 					{#if runs.length > RUNS}
@@ -159,6 +166,10 @@
 	.chips b {
 		color: var(--text);
 		font-weight: 600;
+	}
+	/* Eigene Klasse statt .num: app.css setzt .tile .num für die großen Kennzahlen der Kacheln auf 30 px */
+	.tn {
+		font-variant-numeric: tabular-nums;
 	}
 	.ok,
 	.chips b.ok {
@@ -270,7 +281,7 @@
 		box-shadow: 0 0 8px hsl(var(--hue) 90% 62%);
 	}
 	.run {
-		grid-template-columns: 40px minmax(0, 1fr) auto 40px;
+		grid-template-columns: auto minmax(0, 1fr) auto 40px;
 	}
 	.two {
 		display: flex;
@@ -328,6 +339,42 @@
 		margin: 0;
 		font-size: 13px;
 		color: var(--dim);
+	}
+	/* Dungeon-Bild hinter Karte oder Zeile: halb durchsichtig und nach links ausgeblendet, damit Schrift und Zahlen in
+	   hellem und dunklem Design lesbar bleiben. Liegt in einer eigenen Ebene unter dem Inhalt (isolation). */
+	.art {
+		position: relative;
+		isolation: isolate;
+		overflow: hidden;
+	}
+	.art::before {
+		content: '';
+		position: absolute;
+		inset: 0;
+		z-index: -1;
+		background: var(--art) center 35% / cover no-repeat;
+		opacity: 0.32;
+		mask-image: linear-gradient(90deg, transparent 15%, #000 85%);
+		transition: opacity 0.25s;
+	}
+	.fame.art::before {
+		opacity: 0.42;
+		mask-image: linear-gradient(90deg, transparent 0%, #000 60%);
+	}
+	.art:hover::before {
+		opacity: 0.5;
+	}
+	/* Helles Design: das Bild nur rechts und schwächer, sonst werden Klassenfarben und graue Schrift unlesbar */
+	:global(:root[data-theme='light']) .art::before {
+		opacity: 0.2;
+		mask-image: linear-gradient(90deg, transparent 45%, #000 100%);
+	}
+	:global(:root[data-theme='light']) .art:hover::before {
+		opacity: 0.3;
+	}
+	/* Die leuchtenden Parse-Zahlen der Bestenliste vertragen im hellen Design kein Bild dahinter */
+	:global(:root[data-theme='light']) .fame.art::before {
+		display: none;
 	}
 	@media (max-width: 760px) {
 		section + section {
