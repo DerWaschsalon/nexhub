@@ -275,7 +275,10 @@ async def test_run_wird_als_nexlog_hochgeladen(tmp_path):
 def test_drop_row():
     ev = {"tMs": 5, "dungeon": 1, "mob": 42, "itemId": 100, "count": 2, "owner": "Morgan"}
     assert drop_row(ev, 7) == {"t_ms": 7, "mob": 42, "item_id": 100, "count": 2, "owner": "Morgan"}
-    assert drop_row({**ev, "count": None}, 7)["count"] == 1
+    for bad in (0, -1, None, "2", 1.5):
+        assert drop_row({**ev, "count": bad}, 7) is None
+    assert drop_row({**ev, "owner": "x" * 65}, 7) is None
+    assert drop_row({**ev, "owner": "x" * 64}, 7)["owner"] == "x" * 64
     assert drop_row({k: v for k, v in ev.items() if k != "itemId"}, 7) is None
     assert drop_row({**ev, "owner": ""}, 7) is None
 

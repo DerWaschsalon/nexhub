@@ -114,10 +114,15 @@ def loot_drop(roll: dict, at_ms: int) -> dict | None:
 def drop_row(event: dict, at_ms: int) -> dict | None:
     """Drop-Ereignis des Mitschnitts → Zeile für den NexLog; ohne Gegenstand oder Besitzer: weglassen."""
     owner = event.get("owner")
-    if event.get("itemId") is None or event.get("mob") is None or not owner:
+    count = event.get("count")
+    if event.get("itemId") is None or event.get("mob") is None:
         return None
+    if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+        return None  # NexLog verlangt count >= 1; ein ungültiger Drop darf den Upload nicht blockieren
+    if not isinstance(owner, str) or not owner or len(owner) > 64:
+        return None  # nicht kürzen: ein gekürzter Name gehörte einer anderen Spielerin
     return {"t_ms": at_ms, "mob": int(event["mob"]), "item_id": int(event["itemId"]),
-            "count": int(event.get("count") or 1), "owner": str(owner)}
+            "count": count, "owner": owner}
 
 
 def build_nexlog(run: Run, history_dir: Path, you: dict | None, language: str, capture: str | None,
