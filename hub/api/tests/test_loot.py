@@ -62,3 +62,12 @@ def test_runs_ohne_beute_meldung_fehlen(client, as_user):
     admin = as_user(ADMIN)
     upload(client, pair(client, admin), nexlog())  # ältere NexBoard: das Feld fehlt
     assert admin.get("/api/loot").json()["dungeons"] == []
+
+
+def test_dungeon_ohne_namen_bekommt_den_aus_der_tabelle(client, as_user):
+    """Die Aufnahme kennt manche IDs nicht („Dungeon 600082“): die Seite zeigt den Namen wie die Runs-Seite."""
+    admin = as_user(ADMIN)
+    drops = [{"t_ms": BOSS_1_END + 5_000, "item_id": 110430050, "count": 1}]
+    upload(client, pair(client, admin), nexlog(loot=drops, dungeon_id=600082, dungeon="Dungeon 600082"))
+    [dungeon] = as_user(MEMBER).get("/api/loot").json()["dungeons"]
+    assert (dungeon["dungeon_id"], dungeon["dungeon"]) == (600082, "Abyssal Forge: Ludra")
