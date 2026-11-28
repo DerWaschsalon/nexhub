@@ -189,3 +189,13 @@ def test_gegenstand_mit_namen(client, as_user, database_url):
     by_id = {i["item_id"]: i for i in boss["personal"]}
     assert (by_id[1]["name"], by_id[1]["icon"], by_id[1]["grade"]) == ("Sword", "https://cdn/1.png", "Epic")
     assert (by_id[2]["name"], by_id[2]["icon"], by_id[2]["grade"]) == (None, None, None)
+
+
+def test_spieler_drops_seitenweise_ohne_luecken(client, as_user, database_url):
+    add_runs(database_url, run_summary(kill(T0, [("Navonex", 1), ("Navonex", 2)])),
+             run_summary(kill(T0 + HOUR, [("Navonex", 3)])))
+    member = as_user(MEMBER)
+    first = member.get("/api/loot/players/Navonex?limit=1").json()
+    assert [r["item_id"] for r in first] == [3]
+    second = member.get(f"/api/loot/players/Navonex?limit=1&before_ms={first[-1]['t_ms']}").json()
+    assert sorted(r["item_id"] for r in second) == [1, 2]  # nie mitten im Kill geteilt

@@ -153,7 +153,11 @@ async def player_drops(request: Request, name: str, user: CurrentUser, db: DB,
                 seen.add((k.run_id, k.mob, k.end_ms, d["item_id"]))
                 found.append((k, d))
     found.sort(key=lambda t: (-t[0].end_ms, t[1]["item_id"]))
-    found = found[:limit]
+    if len(found) > limit:  # nie mitten in einem Kill teilen, sonst fehlen die Rest-Drops auf der nächsten Seite
+        last = found[limit - 1][0].end_ms
+        while limit < len(found) and found[limit][0].end_ms == last:
+            limit += 1
+        found = found[:limit]
     rows = await item_rows(db, {d["item_id"] for _, d in found})
     info = dungeon_info(request)
     out = []
