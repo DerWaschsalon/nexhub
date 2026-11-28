@@ -8,7 +8,7 @@ from pydantic import ValidationError
 
 from deckbar_daemon import hub as hubmod
 from deckbar_daemon.feed_buffer import FeedBuffer
-from deckbar_daemon.hub import Hub, HubError, loot_drop
+from deckbar_daemon.hub import Hub, HubError, drop_row, loot_drop
 
 
 async def fake_hub(polls_until_approved: int = 1):
@@ -267,6 +267,40 @@ async def test_run_wird_als_nexlog_hochgeladen(tmp_path):
         assert [d.model_dump() for d in log.deaths] == [tod]  # Todesursachen vom Radar
         # nur der Gegenstand dieses Runs, ohne den Namen der Gewinnerin
         assert [d.model_dump() for d in log.loot] == [{"t_ms": run.end_ms + 5_000, "item_id": 110430050, "count": 1}]
+    finally:
+        await hub.close()
+        await runner.cleanup()
+
+
+def test_drop_row():
+    ev = {"tMs": 5, "dungeon": 1, "mob": 42, "itemId": 100, "count": 2, "owner": "Morgan"}
+    assert drop_row(ev, 7) == {"t_ms": 7, "mob": 42, "item_id": 100, "count": 2, "owner": "Morgan"}
+    assert drop_row({**ev, "count": None}, 7)["count"] == 1
+    assert drop_row({k: v for k, v in ev.items() if k != "itemId"}, 7) is None
+    assert drop_row({**ev, "owner": ""}, 7) is None
+
+
+async def test_run_nimmt_drops_mit(tmp_path):
+    runner, url, got = await fake_runs_hub()
+    hub = uploading_hub(tmp_path, url)
+    run, hist = history_run(tmp_path)
+    hub.history_dir = lambda: hist
+    drops = FeedBuffer("drop", drop_row)
+    hub.drops = drops.between
+    ev = {"tMs": 0, "dungeon": DUNGEON, "mob": 42, "itemId": 100, "count": 1, "owner": "Morgan"}
+    for at, item in ((run.start_ms + 1_000, 100), (run.end_ms + 5_000, 101), (run.start_ms - 60_000, 7)):
+        await drops.on_capture("plugin_feed", {"event": "drop", "data": {**ev, "itemId": item}, "at": at})
+    try:
+        await hub.publish(run)
+        await hub.flush_outbox()
+        log = unpack(got[0])
+        assert [d.model_dump() for d in log.drops] == [
+            {"t_ms": run.start_ms + 1_000, "mob": 42, "item_id": 100, "count": 1, "owner": "Morgan"},
+            {"t_ms": run.end_ms + 5_000, "mob": 42, "item_id": 101, "count": 1, "owner": "Morgan"}]
+        hub.drops = lambda start_ms, end_ms: None  # Quelle ist nicht der eigene Mitschnitt
+        await hub.publish(run)
+        await hub.flush_outbox()
+        assert unpack(got[1]).drops is None
     finally:
         await hub.close()
         await runner.cleanup()

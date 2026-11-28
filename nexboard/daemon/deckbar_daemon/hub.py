@@ -111,8 +111,17 @@ def loot_drop(roll: dict, at_ms: int) -> dict | None:
     return {"t_ms": at_ms, "item_id": int(roll["itemId"]), "count": int(roll.get("count") or 1)}
 
 
+def drop_row(event: dict, at_ms: int) -> dict | None:
+    """Drop-Ereignis des Mitschnitts → Zeile für den NexLog; ohne Gegenstand oder Besitzer: weglassen."""
+    owner = event.get("owner")
+    if event.get("itemId") is None or event.get("mob") is None or not owner:
+        return None
+    return {"t_ms": at_ms, "mob": int(event["mob"]), "item_id": int(event["itemId"]),
+            "count": int(event.get("count") or 1), "owner": str(owner)}
+
+
 def build_nexlog(run: Run, history_dir: Path, you: dict | None, language: str, capture: str | None,
-                 deaths: list[dict] | None = None, loot: list[dict] | None = None) -> bytes:
+                 deaths: list[dict] | None = None, loot: list[dict] | None = None, drops: list[dict] | None = None) -> bytes:
     """Run → gepacktes NexLog. `loot` None heißt: Beute wurde nicht mitgeschrieben (eine leere Liste: nichts
     gewürfelt). Liest die Kampfdateien und Einzeltreffer des Mitschnitts von der Platte;
     läuft in einem Thread (Packen großer Runs dauert bis ~0,1 s)."""
@@ -139,6 +148,7 @@ def build_nexlog(run: Run, history_dir: Path, you: dict | None, language: str, c
         "hits": hits,
         "deaths": deaths or [],  # Todesursachen vom Radar, falls es lief
         "loot": loot,  # Würfel-Beute aus dem Feed des Mitschnitts; None, wenn er sie nicht mitschreibt
+        "drops": drops,  # persönliche Drops (Monster, Gegenstand, Besitzer); None, wenn nicht mitgeschrieben
     }))
 
 
@@ -168,6 +178,7 @@ class Hub:
         self.capture_build: Callable[[], str | None] = lambda: None
         self.deaths: Callable[[int, int], list[dict]] = lambda start_ms, end_ms: []
         self.loot: Callable[[int, int], list[dict] | None] = lambda start_ms, end_ms: None
+        self.drops: Callable[[int, int], list[dict] | None] = lambda start_ms, end_ms: None
 
     # ------------------------------------------------------------ Einstellungen
     def save(self, settings: HubSettings) -> None:
@@ -342,7 +353,8 @@ class Hub:
         try:
             data = await asyncio.to_thread(build_nexlog, run, self.history_dir(), self.you, self.language(),
                                            self.capture_build(), self.deaths(run.start_ms, run.end_ms),
-                                           self.loot(run.start_ms, run.end_ms + LOOT_GRACE_MS))
+                                           self.loot(run.start_ms, run.end_ms + LOOT_GRACE_MS),
+                                           self.drops(run.start_ms, run.end_ms + LOOT_GRACE_MS))
         except ImportError:
             self._note(False, "Paket nexproto fehlt: im Repo `uv tool install --force --editable ./daemon`")
             return
