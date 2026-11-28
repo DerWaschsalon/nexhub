@@ -31,6 +31,7 @@ class KillRow:
     players: frozenset[str]
     drops_tracked: bool
     loot_tracked: bool
+    party: int  # Spieler der Aufnahme (summary["players"]), jeder würfelt seine Drops selbst
     loot: list[dict] = field(default_factory=list)
     drops: list[dict] = field(default_factory=list)
 
@@ -40,11 +41,13 @@ def kills_of(run: RunRow) -> list[KillRow]:
     for b in run.summary.get("bosses") or []:
         if not b.get("killed"):
             continue
+        players = frozenset(p["name"] for p in b.get("players") or [])
         out.append(KillRow(
             run_id=run.run_id, dungeon_id=run.dungeon_id, mob=b["mob"], name=b["name"],
             end_ms=b["start_ms"] + b["duration_ms"],
-            players=frozenset(p["name"] for p in b.get("players") or []),
+            players=players,
             drops_tracked=bool(run.summary.get("drops_tracked")), loot_tracked=bool(run.summary.get("loot_tracked")),
+            party=len(run.summary.get("players") or []) or len(players),
             loot=b.get("loot") or [], drops=b.get("drops") or []))
     return out
 

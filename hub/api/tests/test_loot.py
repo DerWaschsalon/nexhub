@@ -2,6 +2,7 @@
 from datetime import UTC, datetime
 
 from nexhub_api.modules.loot import table as loot
+from nexhub_api.modules.loot.dedupe import RunRow, unique_kills
 from nexhub_api.modules.loot.items import Item
 from nexhub_api.modules.loot.table import MIN_KILLS
 
@@ -118,8 +119,9 @@ def kill(start: int, drops: list[tuple[str, int]], mob: int = 5, players: tuple[
             "drops": [{"item_id": i, "count": 1, "owner": o} for o, i in drops]}
 
 
-def run_summary(*bosses: dict) -> dict:
-    return {"loot_tracked": False, "drops_tracked": True, "players": [], "bosses": list(bosses)}
+def run_summary(*bosses: dict, party: int = 0) -> dict:
+    players = [{"name": f"P{i}", "cls": None} for i in range(party)]
+    return {"loot_tracked": False, "drops_tracked": True, "players": players, "bosses": list(bosses)}
 
 
 def add_runs(database_url, *summaries: dict) -> None:
@@ -130,12 +132,26 @@ def add_runs(database_url, *summaries: dict) -> None:
 
 
 def test_persoenliche_rate_je_boss(client, as_user, database_url):
-    add_runs(database_url, *[run_summary(kill(T0 + n * HOUR, [("Navonex", 9)] if n < 2 else []))
-                             for n in range(20)])
-    [dungeon] = as_user(MEMBER).get("/api/loot").json()["dungeons"]
-    [boss] = dungeon["bosses"]
+    """4 Siege mal 5 Spieler = 20 Spieler-Siege, zwei Besitzer bekamen den Gegenstand: 1 zu 10."""
+    kills = [kill(T0 + n * HOUR, [("A", 9), ("B", 9)] if n == 0 else [], players=("A", "B", "C", "D", "E"))
+             for n in range(4)]
+    add_runs(database_url, *[run_summary(k, party=5) for k in kills])
+    [boss] = as_user(MEMBER).get("/api/loot").json()["dungeons"][0]["bosses"]
     [item] = boss["personal"]
+    assert boss["player_kills"] == 20
     assert (item["item_id"], item["drops"], item["kills"], item["one_in"]) == (9, 2, 20, 10.0)
+
+
+def test_unique_kills_direkt():
+    def row(run_id, end, players=("A",), mob=5, drops=()):
+        b = {"mob": mob, "name": "B", "start_ms": end - 1000, "duration_ms": 1000, "killed": True,
+             "players": [{"name": n} for n in players], "drops": [{"item_id": i, "owner": "A"} for i in drops]}
+        return RunRow(run_id, 1, "D", None, {"drops_tracked": True, "players": [], "bosses": [b]})
+
+    one = unique_kills([row(1, 100_000, drops=[1]), row(2, 110_000, drops=[1, 2])])
+    assert [(k.run_id, len(k.drops)) for k in one] == [(2, 2)]
+    assert len(unique_kills([row(1, 100_000), row(2, 131_000)])) == 2
+    assert len(unique_kills([row(1, 100_000), row(2, 100_000, players=("Z",))])) == 2
 
 
 def test_doppelter_upload_zaehlt_einmal(client, as_user, database_url):

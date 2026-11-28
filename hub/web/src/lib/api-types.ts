@@ -92,6 +92,7 @@ export type Boss = {
 	mob: number;
 	name: string;
 	kills: number;
+	player_kills: number;
 	items: Item[];
 	personal: Item[];
 };

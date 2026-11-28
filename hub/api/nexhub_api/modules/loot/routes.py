@@ -25,8 +25,8 @@ class Item(BaseModel):
     name: str | None  # englischer Name aus der Gegenstandsdatenbank, None: noch nicht abgeglichen
     icon: str | None
     grade: str | None
-    drops: int  # Siege, bei denen der Gegenstand zum Würfeln stand (personal: an jemanden fiel)
-    kills: int
+    drops: int  # Siege, bei denen der Gegenstand zum Würfeln stand (personal: Spieler, die ihn bekamen)
+    kills: int  # Würfel: Siege; persönlich: Spieler-Siege
     one_in: float | None  # None: zu wenig Siege für eine Rate
     one_in_low: float | None
     one_in_high: float | None
@@ -36,6 +36,7 @@ class Boss(BaseModel):
     mob: int
     name: str
     kills: int
+    player_kills: int  # Nenner der persönlichen Raten: Spieler mal Siege (Aufnahmen mit Drops)
     items: list[Item]  # Würfel-Beute
     personal: list[Item]  # persönliche Drops
 
@@ -111,7 +112,7 @@ async def loot(request: Request, user: CurrentUser, db: DB) -> Loot:
             roll, own = rolls[dungeon_id].get(mob), personal[dungeon_id].get(mob)
             src = roll or own
             bosses.append(Boss(
-                mob=mob, name=src["name"], kills=src["kills"],
+                mob=mob, name=src["name"], kills=src["kills"], player_kills=own["player_kills"] if own else 0,
                 items=[item_out(**i, rows=rows) for i in (roll["items"] if roll else [])],
                 personal=[item_out(**i, rows=rows) for i in (own["items"] if own else [])]))
         dungeons.append(Dungeon(dungeon_id=dungeon_id, dungeon=name, difficulty=difficulty, runs=len(d_runs),
