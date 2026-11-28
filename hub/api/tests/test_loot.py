@@ -177,6 +177,13 @@ def test_spieler_liste_und_drops(client, as_user, database_url):
     assert [r["item_id"] for r in older] == [1]
 
 
+def test_spieler_drops_nur_angemeldet(client, as_user, database_url):
+    add_runs(database_url, run_summary(kill(T0, [("Navonex", 1)])))
+    assert client.get("/api/loot/players").status_code == 401
+    assert client.get("/api/loot/players/Navonex").status_code == 401
+    assert as_user(MEMBER).get("/api/loot/players/Navonex").status_code == 200
+
+
 def test_gegenstand_mit_namen(client, as_user, database_url):
     async def work(sm):
         async with sm() as db:
