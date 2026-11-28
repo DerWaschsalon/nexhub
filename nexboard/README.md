@@ -408,6 +408,11 @@ weg) und geht beim nächsten Versuch raus. Vom Hub abgelehnte Dateien landen in 
 Der Daemon braucht dafür das Paket `nexproto` aus dem Repo: nach dem Umstieg einmal
 `uv tool install --force --editable ./daemon`.
 
+**Beute und persönliche Drops:** Neben der Würfel-Beute der Gruppe erfasst das NexBoard auch persönliche
+Drops (was ein Spieler für sich bekommt). Der Hub zeigt sie unter „Beute“ als Dropraten je Boss („1 zu N“
+mit Band) und je Spieler mit Symbol und Seltenheit; „Nur Selten und besser“ ist standardmäßig an.
+Reihenfolge beim Ausrollen: erst der Hub, dann die NexBoards, damit der Hub die neuen Daten schon annimmt.
+
 ## Updates
 
 Der Daemon sieht kurz nach dem Start und dann täglich nach, ob es neue Commits der NexBoard auf
