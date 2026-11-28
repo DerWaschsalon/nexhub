@@ -8,7 +8,7 @@ from pydantic import ValidationError
 
 from deckbar_daemon import hub as hubmod
 from deckbar_daemon.feed_buffer import FeedBuffer
-from deckbar_daemon.hub import Hub, HubError, drop_row, loot_drop
+from deckbar_daemon.hub import DropFeed, Hub, HubError, drop_row, loot_drop
 
 
 async def fake_hub(polls_until_approved: int = 1):
@@ -307,6 +307,48 @@ async def test_run_nimmt_drops_mit(tmp_path):
     finally:
         await hub.close()
         await runner.cleanup()
+
+
+DROP = {"tMs": 0, "dungeon": DUNGEON, "mob": 42, "itemId": 100, "count": 1, "owner": "Morgan"}
+
+
+async def capture_says(feed, kind, payload=None):
+    await feed.on_capture(kind, payload if payload is not None else {})
+
+
+async def test_drops_erst_nach_ansage_des_mitschnitts(tmp_path):
+    feed = DropFeed()
+    hub = Hub(tmp_path)
+    hub.drops = feed.between
+    await capture_says(feed, "hello", {"features": []})
+    await capture_says(feed, "plugin_feed", {"event": "drop", "data": DROP, "at": 1_000})
+    assert hub.drops(0, 10_000) is None  # altes Programm ohne Drops: nicht „nichts gefallen“
+    assert feed.party is None
+    await capture_says(feed, "plugin_feed", {"event": "dropFeed", "data": {"party": True}, "at": 2_000})
+    assert feed.party is True
+    rows = hub.drops(0, 10_000)
+    assert [r["item_id"] for r in rows] == [100]
+    assert hub.drops(5_000, 10_000) == []  # angesagt, aber nichts gefallen
+
+
+async def test_drops_ohne_gruppe_bei_ansage_ohne_patch():
+    feed = DropFeed()
+    await capture_says(feed, "hello")
+    await capture_says(feed, "plugin_feed", {"event": "dropFeed", "data": {"party": False}, "at": 1})
+    assert feed.party is False
+    assert feed.between(0, 10) == []
+
+
+async def test_neu_gestarteter_mitschnitt_muss_neu_ansagen():
+    feed = DropFeed()
+    await capture_says(feed, "hello")
+    await capture_says(feed, "plugin_feed", {"event": "dropFeed", "data": {"party": True}, "at": 1})
+    await capture_says(feed, "plugin_feed", {"event": "drop", "data": DROP, "at": 1_000})
+    assert len(feed.between(0, 10_000)) == 1
+    await capture_says(feed, "hello")  # Mitschnitt neu gestartet, vielleicht ein altes Programm
+    assert feed.between(0, 10_000) is None
+    await capture_says(feed, "plugin_feed", {"event": "dropFeed", "data": {"party": True}, "at": 2})
+    assert len(feed.between(0, 10_000)) == 1
 
 
 async def test_ohne_einstellung_oder_kopplung_wird_nichts_verpackt(tmp_path):

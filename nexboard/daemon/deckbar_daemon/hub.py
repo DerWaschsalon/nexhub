@@ -35,6 +35,7 @@ from pydantic import Field, field_validator
 
 from . import __version__
 from .config import _Strict
+from .feed_buffer import FeedBuffer
 from .report import run_report
 from .run_image import Parses, render_run, run_image
 from .run_model import Fight, Run, dungeon_parts_en
@@ -123,6 +124,28 @@ def drop_row(event: dict, at_ms: int) -> dict | None:
         return None  # nicht kürzen: ein gekürzter Name gehörte einer anderen Spielerin
     return {"t_ms": at_ms, "mob": int(event["mob"]), "item_id": int(event["itemId"]),
             "count": count, "owner": owner}
+
+
+class DropFeed:
+    """Persönliche Drops des eigenen Mitschnitts für den NexLog. Eine Liste gibt es erst, wenn der laufende
+    Mitschnitt beim Start angesagt hat, dass er Drops liefert (`plugin_feed` `dropFeed`, `party`: auch die der
+    Gruppe). Bis dahin None (nicht mitgeschrieben): ein älteres Programm ohne Drops darf nicht als „nichts
+    gefallen“ zählen, das drückte die Raten. Ein neu gestarteter Mitschnitt (`hello`) muss neu ansagen."""
+
+    def __init__(self) -> None:
+        self.rows = FeedBuffer("drop", drop_row)
+        self.party: bool | None = None  # None: keine Ansage vom laufenden Mitschnitt
+
+    async def on_capture(self, kind: str, payload: dict) -> None:
+        """Abnehmer für Capture.data_listeners."""
+        if kind == "hello":
+            self.party = None
+        elif kind == "plugin_feed" and payload.get("event") == "dropFeed":
+            self.party = bool((payload.get("data") or {}).get("party"))
+        await self.rows.on_capture(kind, payload)
+
+    def between(self, start_ms: int, end_ms: int) -> list[dict] | None:
+        return None if self.party is None else self.rows.between(start_ms, end_ms)
 
 
 def build_nexlog(run: Run, history_dir: Path, you: dict | None, language: str, capture: str | None,
