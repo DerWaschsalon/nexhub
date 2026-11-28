@@ -16,17 +16,24 @@ if [[ ${1:-} == --install ]]; then
 fi
 # Nur anlegen, wenn es fehlt: ein per update.sh --a2tools lokal angehobener Stand bleibt so
 [[ -e a2tools/.git ]] || git -C .. submodule update --init capture/a2tools
-# Eigene Änderungen am Kern (patches/*.patch, derzeit keine: der Treffer-Haken set_on_hit ist seit
-# A2Tools 2.0.97 im Kern). Schon angewandt: nichts zu tun. Passt ein Patch nach einem
-# A2Tools-Update nicht mehr: Abbruch, Patch an den neuen Stand anpassen.
+# Eigene Änderungen am Kern (patches/*.patch): a2tools-drop-owner.patch gibt den Gruppen-Drops den
+# Besitzernamen (DropSeen.owner_name), Cargo-Feature drop-owner. Schon angewandt: nichts zu tun. Passt ein
+# Patch nach einem A2Tools-Update nicht mehr, bricht der Bau nicht ab (sonst fehlte z. B. der Opcode-Fix
+# nach einem Spiel-Patch): ohne drop-owner gibt es nur die eigenen Drops, bis der Patch angepasst ist.
+FEATURES=()
 shopt -s nullglob
 for p in patches/*.patch; do
-  git -C a2tools apply --reverse --check "../$p" 2>/dev/null && continue
-  git -C a2tools apply "../$p" || { echo "Patch $p passt nicht auf diesen A2Tools-Stand." >&2; exit 1; }
+  if git -C a2tools apply --reverse --check "../$p" 2>/dev/null || git -C a2tools apply "../$p"; then
+    [[ $p == */a2tools-drop-owner.patch ]] && FEATURES=(--features drop-owner)
+  else
+    echo "WARNUNG: Patch $p passt nicht auf diesen A2Tools-Stand, baue ohne ihn." >&2
+    [[ $p == */a2tools-drop-owner.patch ]] && echo "WARNUNG: ohne drop-owner meldet der Mitschnitt nur die eigenen Drops, nicht die der Gruppe. Patch an den neuen Stand anpassen." >&2
+  fi
 done
+shopt -u nullglob
 mkdir -p a2tools/dist
 [[ -e a2tools/dist/index.html ]] || echo '<!doctype html>' > a2tools/dist/index.html
-cargo build --release "$@"
+cargo build --release "${FEATURES[@]}" "$@"
 if (( INSTALL )); then
   DEST=~/.local/bin/deckbar-capture
   install -Dm755 target/release/deckbar-capture "$DEST"
