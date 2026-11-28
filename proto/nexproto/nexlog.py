@@ -137,7 +137,8 @@ class Loot(_Strict):
 
 class Drop(_Strict):
     """Ein Gegenstand, den ein Monster fallen gelassen hat (persönlicher Drop aus dem Mitschnitt).
-    `owner` ist der maskierte Spielername, wie er auch in `names` steht."""
+    `owner` ist der volle Charaktername aus der Gruppenliste des Spiels (bei eigenen Drops aus dem
+    lokalen Profil), nicht maskiert."""
 
     t_ms: int  # ms seit 1970, als der Gegenstand fiel
     mob: int  # Monster-Code, von dem er stammt

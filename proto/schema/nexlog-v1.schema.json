@@ -170,7 +170,7 @@
     },
     "Drop": {
       "additionalProperties": false,
-      "description": "Ein Gegenstand, den ein Monster fallen gelassen hat (persönlicher Drop aus dem Mitschnitt).\n`owner` ist der maskierte Spielername, wie er auch in `names` steht.",
+      "description": "Ein Gegenstand, den ein Monster fallen gelassen hat (persönlicher Drop aus dem Mitschnitt).\n`owner` ist der volle Charaktername aus der Gruppenliste des Spiels (bei eigenen Drops aus dem\nlokalen Profil), nicht maskiert.",
       "properties": {
         "t_ms": {
           "title": "T Ms",
