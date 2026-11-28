@@ -357,3 +357,15 @@ def test_dungeon_namen_von_abyss_logs(client, as_user):
     [stat] = member.get("/api/runs/dungeons").json()
     assert (stat["dungeon"], stat["difficulty"], stat["category"]) == ("Horn Den", "Conquest [Hard]", "Dungeon")
     assert member.get(f"/api/runs/{run['id']}").json()["dungeon"] == "Horn Den"
+
+
+def test_bestzeit_mit_gruppe_und_run(client, as_user):
+    """Zur Bestzeit gehören der Run und seine Spieler, damit die Karte zeigen kann, wer sie gelaufen ist."""
+    member = as_user(MEMBER)
+    token = pair(client, member)
+    slow = upload(client, token, nexlog(start_ms=1_792_000_000_000, end_ms=1_792_000_500_000)).json()["id"]
+    fast = upload(client, token, nexlog(start_ms=1_792_001_000_000, end_ms=1_792_001_200_000)).json()["id"]
+    [stat] = member.get("/api/runs/dungeons").json()
+    players = next(r["players"] for r in member.get("/api/runs").json() if r["id"] == fast)
+    assert (stat["fastest_ms"], stat["fastest_run_id"], stat["fastest_players"]) == (200_000, fast, players)
+    assert players and slow != fast
