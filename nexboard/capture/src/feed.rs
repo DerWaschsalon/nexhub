@@ -3,13 +3,14 @@
 //! Ereignis-Schleife liest (Feldboss-Karte, Abyss, Todesursachen, Würfeln, Schwarzmarkt, Kills/Tode).
 //!
 //!   stdout  {"type":"plugin_character","data":…}         bei jeder Änderung
-//!           {"type":"plugin_feed","event":"bossMap"|"abyss"|"deathRecap"|"lootRoll"|"blackMarket"|"kda",
+//!           {"type":"plugin_feed","event":"bossMap"|"abyss"|"deathRecap"|"lootRoll"|"blackMarket"|"kda"|"drop",
 //!            "data":…,"at":ms}
 
 use std::sync::Arc;
 
 use a2tools_dps_meter_lib::capture::abyss_artifacts::ArtifactState;
 use a2tools_dps_meter_lib::capture::boss_map::BossMap;
+use a2tools_dps_meter_lib::capture::loot::{DropSeen, LootEvent, Owner};
 use a2tools_dps_meter_lib::combat::data_storage::DataStorage;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -84,6 +85,7 @@ struct Feed {
     roll_seq: u64,
     market_seq: u64,
     kda_seq: u64,
+    loot_seq: u64,
 }
 
 impl Feed {
@@ -123,7 +125,33 @@ impl Feed {
             self.kda_seq = next;
             send_each(out, "kda", &events, |e| e.at);
         }
+        if let Some((next, events)) = storage.loot_since(self.loot_seq) {
+            self.loot_seq = next;
+            let profile = storage.local_profile();
+            let you = profile.name.as_deref();
+            for event in &events {
+                if let LootEvent::Drops { at, drops, at_place } = event {
+                    for d in drops {
+                        if let Some(data) = drop_event(d, *at, at_place.dungeon, you) {
+                            out.send(&Message::PluginFeed { event: "drop", at: *at, data: &data });
+                        }
+                    }
+                }
+            }
+        }
     }
+}
+
+/// Ein gesehener Drop für die Beuteliste: nur eigene und Gruppen-Drops mit bekannter Quelle
+/// und bekanntem Besitzernamen (der eigene kommt aus dem Profil).
+fn drop_event(d: &DropSeen, at: i64, dungeon: i32, you: Option<&str>) -> Option<Value> {
+    let owner = match d.owner {
+        Owner::Other => return None,
+        Owner::You => d.owner_name.as_deref().or(you)?,
+        Owner::Party => d.owner_name.as_deref()?,
+    };
+    let mob = d.mob?;
+    Some(json!({ "tMs": at, "dungeon": dungeon, "mob": mob, "itemId": d.item, "count": d.count, "owner": owner }))
 }
 
 fn send_each<T: Serialize>(out: &Out, event: &str, items: &[T], at: impl Fn(&T) -> i64) {
@@ -150,6 +178,34 @@ pub async fn watch(storage: Arc<DataStorage>, out: Out) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn seen(owner: Owner, name: Option<&str>, mob: Option<i32>) -> DropSeen {
+        DropSeen { source: 1, mob, item: 100, count: 2, owner, owner_name: name.map(String::from) }
+    }
+
+    #[test]
+    fn drop_event_nimmt_nur_eigene_und_gruppe() {
+        assert!(drop_event(&seen(Owner::Other, Some("X"), Some(5)), 1000, 7, Some("Ich")).is_none());
+        let v = drop_event(&seen(Owner::Party, Some("Morgan"), Some(5)), 1000, 7, Some("Ich")).unwrap();
+        assert_eq!(v["owner"], "Morgan");
+        assert_eq!(v["tMs"], 1000);
+        assert_eq!(v["dungeon"], 7);
+        assert_eq!(v["mob"], 5);
+        assert_eq!(v["itemId"], 100);
+        assert_eq!(v["count"], 2);
+    }
+
+    #[test]
+    fn drop_event_eigener_name_aus_dem_profil() {
+        let d = seen(Owner::You, None, Some(5));
+        assert_eq!(drop_event(&d, 1, 0, Some("Navonex")).unwrap()["owner"], "Navonex");
+        assert!(drop_event(&d, 1, 0, None).is_none());
+    }
+
+    #[test]
+    fn drop_event_ohne_quelle_faellt_weg() {
+        assert!(drop_event(&seen(Owner::You, None, None), 1, 0, Some("Navonex")).is_none());
+    }
 
     #[test]
     fn charakter_ist_ohne_daten_leer_aber_vollstaendig() {
