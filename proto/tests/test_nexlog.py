@@ -82,6 +82,24 @@ def test_beute_kommt_mit():
         log(loot=[{"t_ms": 1, "item_id": 7, "winner": "Moonlin"}])  # Namen gehören nicht in die Beute
 
 
+def test_drops_feld_optional():
+    drop = {"t_ms": 1_792_000_000_600, "mob": 2400001, "item_id": 110430050, "count": 2, "owner": "Mo***n"}
+    back = unpack(pack(log(drops=[drop])))
+    assert [(d.mob, d.item_id, d.count, d.owner) for d in back.drops] == [(2400001, 110430050, 2, "Mo***n")]
+    assert unpack(pack(log())).drops is None  # ohne Angabe: nicht mitgeschrieben
+    assert unpack(pack(log(drops=[]))).drops == []
+
+
+def test_drop_grenzen():
+    ok = {"t_ms": 1, "mob": 2, "item_id": 3, "count": 1, "owner": "x"}
+    with pytest.raises(ValidationError):
+        log(drops=[{**ok, "count": 0}])
+    with pytest.raises(ValidationError):
+        log(drops=[{**ok, "owner": "x" * 65}])
+    with pytest.raises(ValidationError):
+        log(drops=[ok] * 2001)
+
+
 def test_treffer_zu_unbekanntem_kampf():
     with pytest.raises(ValueError, match="unbekanntem Kampf"):
         log(hits={"auto_9": hits(9)})

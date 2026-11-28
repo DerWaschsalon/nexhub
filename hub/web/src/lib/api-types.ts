@@ -92,7 +92,9 @@ export type Boss = {
 	mob: number;
 	name: string;
 	kills: number;
+	player_kills: number;
 	items: Item[];
+	personal: Item[];
 };
 
 export type BossParse = {
@@ -278,6 +280,9 @@ export type Info = {
 
 export type Item = {
 	item_id: number;
+	name: string | null;
+	icon: string | null;
+	grade: string | null;
 	drops: number;
 	kills: number;
 	one_in: number | null;
@@ -392,6 +397,22 @@ export type Piece = {
 export type Planned = {
 	key: string;
 	start: number;
+};
+
+export type PlayerDrop = {
+	t_ms: number;
+	dungeon: string;
+	boss: string;
+	item_id: number;
+	count: number;
+	name: string | null;
+	icon: string | null;
+	grade: string | null;
+};
+
+export type PlayerDrops = {
+	name: string;
+	drops: number;
 };
 
 export type RefreshStarted = {

@@ -3,13 +3,16 @@
 //! Ereignis-Schleife liest (Feldboss-Karte, Abyss, Todesursachen, Würfeln, Schwarzmarkt, Kills/Tode).
 //!
 //!   stdout  {"type":"plugin_character","data":…}         bei jeder Änderung
-//!           {"type":"plugin_feed","event":"bossMap"|"abyss"|"deathRecap"|"lootRoll"|"blackMarket"|"kda",
+//!           {"type":"plugin_feed","event":"bossMap"|"abyss"|"deathRecap"|"lootRoll"|"blackMarket"|"kda"|"drop",
 //!            "data":…,"at":ms}
+//!           {"type":"plugin_feed","event":"dropFeed","data":{"party":bool},"at":ms}   einmal beim Start:
+//!            dieser Mitschnitt liefert Drops (party: auch die der Gruppe, nur mit Feature drop-owner)
 
 use std::sync::Arc;
 
 use a2tools_dps_meter_lib::capture::abyss_artifacts::ArtifactState;
 use a2tools_dps_meter_lib::capture::boss_map::BossMap;
+use a2tools_dps_meter_lib::capture::loot::{DropSeen, LootEvent, Owner};
 use a2tools_dps_meter_lib::combat::data_storage::DataStorage;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -84,6 +87,7 @@ struct Feed {
     roll_seq: u64,
     market_seq: u64,
     kda_seq: u64,
+    loot_seq: u64,
 }
 
 impl Feed {
@@ -123,7 +127,61 @@ impl Feed {
             self.kda_seq = next;
             send_each(out, "kda", &events, |e| e.at);
         }
+        if let Some((next, events)) = storage.loot_since(self.loot_seq) {
+            self.loot_seq = next;
+            let profile = storage.local_profile();
+            let you = profile.name.as_deref();
+            for event in &events {
+                if let LootEvent::Drops { at, drops, at_place } = event {
+                    for d in drops {
+                        if let Some(data) = drop_event(&Seen::from(d), *at, at_place.dungeon, you) {
+                            out.send(&Message::PluginFeed { event: "drop", at: *at, data: &data });
+                        }
+                    }
+                }
+            }
+        }
     }
+}
+
+/// Liefert der Mitschnitt auch die Drops der Gruppe? Deren Besitzernamen gibt es nur mit dem
+/// A2Tools-Patch (Feature drop-owner, build.sh); ohne ihn nur die eigenen.
+const PARTY_DROPS: bool = cfg!(feature = "drop-owner");
+
+/// Ansage beim Start: der Daemon meldet Drops erst als mitgeschrieben, wenn sie kam.
+fn drop_feed() -> Value {
+    json!({ "party": PARTY_DROPS })
+}
+
+/// Was `drop_event` von einem `DropSeen` braucht; ohne Patch hat er keinen Besitzernamen.
+struct Seen<'a> {
+    owner: Owner,
+    name: Option<&'a str>,
+    mob: Option<i32>,
+    item: u32,
+    count: u32,
+}
+
+impl<'a> From<&'a DropSeen> for Seen<'a> {
+    fn from(d: &'a DropSeen) -> Self {
+        #[cfg(feature = "drop-owner")]
+        let name = d.owner_name.as_deref();
+        #[cfg(not(feature = "drop-owner"))]
+        let name = None;
+        Seen { owner: d.owner, name, mob: d.mob, item: d.item, count: d.count }
+    }
+}
+
+/// Ein gesehener Drop für die Beuteliste: nur eigene und Gruppen-Drops mit bekannter Quelle
+/// und bekanntem Besitzernamen (der eigene kommt aus dem Profil, ohne Patch fehlen die der Gruppe).
+fn drop_event(d: &Seen, at: i64, dungeon: i32, you: Option<&str>) -> Option<Value> {
+    let owner = match d.owner {
+        Owner::Other => return None,
+        Owner::You => d.name.or(you)?,
+        Owner::Party => d.name?,
+    };
+    let mob = d.mob?;
+    Some(json!({ "tMs": at, "dungeon": dungeon, "mob": mob, "itemId": d.item, "count": d.count, "owner": owner }))
 }
 
 fn send_each<T: Serialize>(out: &Out, event: &str, items: &[T], at: impl Fn(&T) -> i64) {
@@ -133,12 +191,17 @@ fn send_each<T: Serialize>(out: &Out, event: &str, items: &[T], at: impl Fn(&T) 
     }
 }
 
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or_default()
+}
+
 /// So oft wie im Meter dessen Ereignis-Schleife liest
 const POLL_EVERY: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// Alle POLL_EVERY: dieselben Daten, die im Meter dessen Ereignis-Schleife liest.
 pub async fn watch(storage: Arc<DataStorage>, out: Out) {
     let mut feed = Feed::default();
+    out.send(&Message::PluginFeed { event: "dropFeed", at: now_ms(), data: &drop_feed() });
     let mut interval = tokio::time::interval(POLL_EVERY);
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
@@ -150,6 +213,66 @@ pub async fn watch(storage: Arc<DataStorage>, out: Out) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn seen(owner: Owner, name: Option<&str>, mob: Option<i32>) -> Seen<'_> {
+        Seen { owner, name, mob, item: 100, count: 2 }
+    }
+
+    #[test]
+    fn drop_event_nimmt_nur_eigene_und_gruppe() {
+        assert!(drop_event(&seen(Owner::Other, Some("X"), Some(5)), 1000, 7, Some("Ich")).is_none());
+        let v = drop_event(&seen(Owner::Party, Some("Morgan"), Some(5)), 1000, 7, Some("Ich")).unwrap();
+        assert_eq!(v["owner"], "Morgan");
+        assert_eq!(v["tMs"], 1000);
+        assert_eq!(v["dungeon"], 7);
+        assert_eq!(v["mob"], 5);
+        assert_eq!(v["itemId"], 100);
+        assert_eq!(v["count"], 2);
+    }
+
+    #[test]
+    fn drop_event_eigener_name_aus_dem_profil() {
+        let d = seen(Owner::You, None, Some(5));
+        assert_eq!(drop_event(&d, 1, 0, Some("Navonex")).unwrap()["owner"], "Navonex");
+        assert!(drop_event(&d, 1, 0, None).is_none());
+    }
+
+    #[test]
+    fn drop_event_ohne_quelle_faellt_weg() {
+        assert!(drop_event(&seen(Owner::You, None, None), 1, 0, Some("Navonex")).is_none());
+    }
+
+    #[test]
+    fn ohne_besitzernamen_nur_eigene_drops() {
+        // so sieht es ohne Patch aus: kein Name, Gruppen-Drops fallen weg, eigene bekommen den Profilnamen
+        assert!(drop_event(&seen(Owner::Party, None, Some(5)), 1, 0, Some("Navonex")).is_none());
+        assert_eq!(drop_event(&seen(Owner::You, None, Some(5)), 1, 0, Some("Navonex")).unwrap()["owner"], "Navonex");
+    }
+
+    #[test]
+    fn ansage_nennt_gruppen_drops_nur_mit_patch() {
+        assert_eq!(drop_feed(), json!({ "party": cfg!(feature = "drop-owner") }));
+    }
+
+    #[cfg(feature = "drop-owner")]
+    #[test]
+    fn besitzername_kommt_aus_dem_patch() {
+        let d = DropSeen {
+            source: 1,
+            mob: Some(5),
+            item: 100,
+            count: 2,
+            owner: Owner::Party,
+            owner_name: Some("Morgan".into()),
+        };
+        assert_eq!(drop_event(&Seen::from(&d), 1, 0, Some("Ich")).unwrap()["owner"], "Morgan");
+    }
+
+    #[cfg(not(feature = "drop-owner"))]
+    #[test]
+    fn ohne_feature_kein_gruppen_drop() {
+        assert!(!PARTY_DROPS);
+    }
 
     #[test]
     fn charakter_ist_ohne_daten_leer_aber_vollstaendig() {

@@ -17,5 +17,10 @@ tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
+[features]
+# Besitzernamen der Gruppen-Drops (DropSeen.owner_name). Gibt es nur mit patches/a2tools-drop-owner.patch,
+# build.sh schaltet es ein, wenn der Patch angewandt ist. Ohne: nur eigene Drops.
+drop-owner = []
+
 [profile.release]
 strip = true

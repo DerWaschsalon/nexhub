@@ -408,6 +408,26 @@ weg) und geht beim nächsten Versuch raus. Vom Hub abgelehnte Dateien landen in 
 Der Daemon braucht dafür das Paket `nexproto` aus dem Repo: nach dem Umstieg einmal
 `uv tool install --force --editable ./daemon`.
 
+**Beute und persönliche Drops:** Neben der Würfel-Beute der Gruppe erfasst das NexBoard auch persönliche
+Drops (was ein Spieler für sich bekommt). Der Hub zeigt sie unter „Beute“ als Dropraten je Boss („1 zu N“
+mit Band) und je Spieler mit Symbol und Seltenheit; „Nur Selten und besser“ ist standardmäßig an.
+Reihenfolge beim Ausrollen: erst der Hub, dann die NexBoards, damit der Hub die neuen Daten schon annimmt.
+Ein NexBoard, das vor dem Hub aktualisiert wurde, schickt NexLogs mit Drops, die der alte Hub ablehnt
+(422). Der Daemon legt dann den ganzen Run nach `~/.local/share/deckbar/outbox/abgelehnt/` und schickt
+ihn nicht wieder. Ist der Hub aktualisiert, die Runs zurück in den Postausgang schieben:
+
+```sh
+mv ~/.local/share/deckbar/outbox/abgelehnt/*.nexlog.gz ~/.local/share/deckbar/outbox/
+systemctl --user restart deckbar   # sonst gehen sie beim nächsten Run oder spätestens nach 10 min raus
+```
+
+Nur die `.nexlog.gz` liegen in `abgelehnt/`, der Bericht (`.report.json`) ist im Postausgang geblieben.
+Die Drops der Gruppe brauchen einen kleinen Patch am A2Tools-Kern (`capture/patches/a2tools-drop-owner.patch`,
+er liefert die Besitzernamen). Passt er nach einem A2Tools-Update nicht mehr, baut `capture/build.sh` ohne
+ihn weiter und warnt. Der Mitschnitt meldet dann nur die eigenen Drops, bis der Patch angepasst ist. Drops
+gelten erst als mitgeschrieben, wenn der laufende Mitschnitt beim Start angesagt hat, dass er sie liefert;
+ein älteres `deckbar-capture` ohne Drops meldet „nicht mitgeschrieben“ statt „nichts gefallen“.
+
 ## Updates
 
 Der Daemon sieht kurz nach dem Start und dann täglich nach, ob es neue Commits der NexBoard auf

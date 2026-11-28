@@ -1,0 +1,29 @@
+diff --git a/src-tauri/src/capture/loot.rs b/src-tauri/src/capture/loot.rs
+index c5dd2ea..2352d5d 100644
+--- a/src-tauri/src/capture/loot.rs
++++ b/src-tauri/src/capture/loot.rs
+@@ -115,6 +115,8 @@ pub struct DropSeen {
+     pub item: u32,
+     pub count: u32,
+     pub owner: Owner,
++    /// The party member's name when the owner is one.
++    pub owner_name: Option<String>,
+ }
+ 
+ /// Where the player was.
+diff --git a/src-tauri/src/combat/data_storage.rs b/src-tauri/src/combat/data_storage.rs
+index a6aa4b9..baafa21 100644
+--- a/src-tauri/src/combat/data_storage.rs
++++ b/src-tauri/src/combat/data_storage.rs
+@@ -2552,7 +2552,10 @@ impl DataStorage {
+                         Owner::Other
+                     };
+                     let mob = i32::try_from(d.source).ok().and_then(|e| inner.mob_storage.get(&e).copied());
+-                    DropSeen { source: d.source, mob, item: d.item, count: d.count, owner }
++                    let owner_name = (d.owner_kind == 2)
++                        .then(|| inner.party_members.iter().find(|(_, m)| m.dbid == d.owner).map(|(n, _)| n.clone()))
++                        .flatten();
++                    DropSeen { source: d.source, mob, item: d.item, count: d.count, owner, owner_name }
+                 })
+                 .collect()
+         };

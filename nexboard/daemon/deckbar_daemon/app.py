@@ -30,7 +30,7 @@ from .dps import DpsFeed
 from .effects import ActiveEffects
 from .feed_buffer import FeedBuffer
 from .game_process import aion2_running
-from .hub import Hub, loot_drop
+from .hub import DropFeed, Hub, loot_drop
 from .modules import CATEGORIES
 from .modules.base import WebModule
 from .modules.deck import DeckModule
@@ -144,6 +144,10 @@ class NexBoard:
         self.dps.capture.data_listeners.append(loot.on_capture)
         # nur der eigene Mitschnitt meldet Beute; mit dem A2Tools-Meter als Quelle gilt sie als nicht mitgeschrieben
         self.hub.loot = lambda start_ms, end_ms: loot.between(start_ms, end_ms) if own() else None
+        # erst eine Liste, wenn der laufende Mitschnitt angesagt hat, dass er Drops liefert (DropFeed)
+        drops = DropFeed()
+        self.dps.capture.data_listeners.append(drops.on_capture)
+        self.hub.drops = lambda start_ms, end_ms: drops.between(start_ms, end_ms) if own() else None
         self._sync_radar()
         # Oberfläche des A2Tools-Meters mit dem Plugin-Host (eigener Port, siehe __main__); Testinstanzen
         # bekommen eigene Plugin-Ordner, damit sie die installierten Plugins nicht anfassen

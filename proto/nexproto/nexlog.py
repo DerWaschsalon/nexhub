@@ -10,7 +10,8 @@ Aufbau (Einzelheiten in proto/README.md):
      "fights": [...],     die Kampfdateien des Mitschnitts, unverändert im A2Tools-Format
      "hits": {...},       Einzeltreffer je Kampf-ID, wie deckbar-capture sie schreibt (hits/<id>.json)
      "deaths": [...],     Todesursachen vom Radar (Skill, Warnung), falls es lief
-     "loot": [...]}       Würfel-Beute der Gruppe (Gegenstand, Anzahl, Zeit), ohne Namen
+     "loot": [...],       Würfel-Beute der Gruppe (Gegenstand, Anzahl, Zeit), ohne Namen
+     "drops": [...]}      Drops der Monster (Mob, Gegenstand, Anzahl, Zeit, Besitzer), falls aufgenommen
 
 Gepackt mit gzip. Die Kampfdateien bleiben roh, damit der Hub später mehr auswerten kann, ohne
 dass sich das Format ändert. Von ihnen prüft das Modell nur die Felder, die der Hub sicher braucht;
@@ -134,6 +135,18 @@ class Loot(_Strict):
     count: int = Field(1, ge=1)
 
 
+class Drop(_Strict):
+    """Ein Gegenstand, den ein Monster fallen gelassen hat (persönlicher Drop aus dem Mitschnitt).
+    `owner` ist der volle Charaktername aus der Gruppenliste des Spiels (bei eigenen Drops aus dem
+    lokalen Profil), nicht maskiert."""
+
+    t_ms: int  # ms seit 1970, als der Gegenstand fiel
+    mob: int  # Monster-Code, von dem er stammt
+    item_id: int
+    count: int = Field(ge=1)
+    owner: str = Field(max_length=64)
+
+
 class NexLog(_Strict):
     format: Literal["nexlog"] = FORMAT
     version: Literal[1] = VERSION
@@ -150,6 +163,9 @@ class NexLog(_Strict):
     # heißt „mitgeschrieben, nichts gewürfelt“. Für Dropraten zählen nur Runs mit Liste.
     # Neu wie `deaths`: erst den Hub aktualisieren, dann die NexBoards
     loot: list[Loot] | None = Field(None, max_length=500)
+    # None: Drops wurden nicht aufgenommen; eine leere Liste heißt „mitgeschrieben, nichts gefallen“.
+    # Neu wie `deaths`/`loot`: erst den Hub aktualisieren, dann die NexBoards (keine neue `version`)
+    drops: list[Drop] | None = Field(None, max_length=2000)
 
     @model_validator(mode="after")
     def _consistent(self) -> NexLog:

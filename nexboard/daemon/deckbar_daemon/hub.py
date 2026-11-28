@@ -35,6 +35,7 @@ from pydantic import Field, field_validator
 
 from . import __version__
 from .config import _Strict
+from .feed_buffer import FeedBuffer
 from .report import run_report
 from .run_image import Parses, render_run, run_image
 from .run_model import Fight, Run, dungeon_parts_en
@@ -111,8 +112,44 @@ def loot_drop(roll: dict, at_ms: int) -> dict | None:
     return {"t_ms": at_ms, "item_id": int(roll["itemId"]), "count": int(roll.get("count") or 1)}
 
 
+def drop_row(event: dict, at_ms: int) -> dict | None:
+    """Drop-Ereignis des Mitschnitts → Zeile für den NexLog; ohne Gegenstand oder Besitzer: weglassen."""
+    owner = event.get("owner")
+    count = event.get("count")
+    if event.get("itemId") is None or event.get("mob") is None:
+        return None
+    if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+        return None  # NexLog verlangt count >= 1; ein ungültiger Drop darf den Upload nicht blockieren
+    if not isinstance(owner, str) or not owner or len(owner) > 64:
+        return None  # nicht kürzen: ein gekürzter Name gehörte einer anderen Spielerin
+    return {"t_ms": at_ms, "mob": int(event["mob"]), "item_id": int(event["itemId"]),
+            "count": count, "owner": owner}
+
+
+class DropFeed:
+    """Persönliche Drops des eigenen Mitschnitts für den NexLog. Eine Liste gibt es erst, wenn der laufende
+    Mitschnitt beim Start angesagt hat, dass er Drops liefert (`plugin_feed` `dropFeed`, `party`: auch die der
+    Gruppe). Bis dahin None (nicht mitgeschrieben): ein älteres Programm ohne Drops darf nicht als „nichts
+    gefallen“ zählen, das drückte die Raten. Ein neu gestarteter Mitschnitt (`hello`) muss neu ansagen."""
+
+    def __init__(self) -> None:
+        self.rows = FeedBuffer("drop", drop_row)
+        self.party: bool | None = None  # None: keine Ansage vom laufenden Mitschnitt
+
+    async def on_capture(self, kind: str, payload: dict) -> None:
+        """Abnehmer für Capture.data_listeners."""
+        if kind == "hello":
+            self.party = None
+        elif kind == "plugin_feed" and payload.get("event") == "dropFeed":
+            self.party = bool((payload.get("data") or {}).get("party"))
+        await self.rows.on_capture(kind, payload)
+
+    def between(self, start_ms: int, end_ms: int) -> list[dict] | None:
+        return None if self.party is None else self.rows.between(start_ms, end_ms)
+
+
 def build_nexlog(run: Run, history_dir: Path, you: dict | None, language: str, capture: str | None,
-                 deaths: list[dict] | None = None, loot: list[dict] | None = None) -> bytes:
+                 deaths: list[dict] | None = None, loot: list[dict] | None = None, drops: list[dict] | None = None) -> bytes:
     """Run → gepacktes NexLog. `loot` None heißt: Beute wurde nicht mitgeschrieben (eine leere Liste: nichts
     gewürfelt). Liest die Kampfdateien und Einzeltreffer des Mitschnitts von der Platte;
     läuft in einem Thread (Packen großer Runs dauert bis ~0,1 s)."""
@@ -139,6 +176,7 @@ def build_nexlog(run: Run, history_dir: Path, you: dict | None, language: str, c
         "hits": hits,
         "deaths": deaths or [],  # Todesursachen vom Radar, falls es lief
         "loot": loot,  # Würfel-Beute aus dem Feed des Mitschnitts; None, wenn er sie nicht mitschreibt
+        "drops": drops,  # persönliche Drops (Monster, Gegenstand, Besitzer); None, wenn nicht mitgeschrieben
     }))
 
 
@@ -168,6 +206,7 @@ class Hub:
         self.capture_build: Callable[[], str | None] = lambda: None
         self.deaths: Callable[[int, int], list[dict]] = lambda start_ms, end_ms: []
         self.loot: Callable[[int, int], list[dict] | None] = lambda start_ms, end_ms: None
+        self.drops: Callable[[int, int], list[dict] | None] = lambda start_ms, end_ms: None
 
     # ------------------------------------------------------------ Einstellungen
     def save(self, settings: HubSettings) -> None:
@@ -342,7 +381,8 @@ class Hub:
         try:
             data = await asyncio.to_thread(build_nexlog, run, self.history_dir(), self.you, self.language(),
                                            self.capture_build(), self.deaths(run.start_ms, run.end_ms),
-                                           self.loot(run.start_ms, run.end_ms + LOOT_GRACE_MS))
+                                           self.loot(run.start_ms, run.end_ms + LOOT_GRACE_MS),
+                                           self.drops(run.start_ms, run.end_ms + LOOT_GRACE_MS))
         except ImportError:
             self._note(False, "Paket nexproto fehlt: im Repo `uv tool install --force --editable ./daemon`")
             return
