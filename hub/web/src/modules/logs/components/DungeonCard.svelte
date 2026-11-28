@@ -3,18 +3,24 @@
 <script lang="ts">
 	import { formatDuration } from '#lib/format.ts';
 	import { i18n, t } from '#lib/i18n.svelte.ts';
-	import { dungeonHref, dungeonHue, killRate, type DungeonGroup, type Period } from '../dungeons.ts';
+	import { dungeonHref, dungeonHue, dungeonImage, killRate, type DungeonGroup, type Period } from '../dungeons.ts';
 	import TierLabel from './TierLabel.svelte';
 
 	let { group, period }: { group: DungeonGroup; period: Period } = $props();
 
 	const rate = $derived(killRate(group.kills, group.wipes));
+	const image = $derived(dungeonImage(group.name));
 	const last = $derived(new Date(group.last_ms).toLocaleDateString(i18n.locale, { day: '2-digit', month: '2-digit', year: 'numeric' }));
 </script>
 
 <a class="card" href={dungeonHref(group.name, period)} aria-label={t('logs.dungeons.openAria', { name: group.name })}
-	style:--hue={dungeonHue(group.name)}>
-	<span class="glow" aria-hidden="true"></span>
+	class:art={image} style:--hue={dungeonHue(group.name)}>
+	{#if image}
+		<span class="image" aria-hidden="true" style:background-image="url({image})"></span>
+		<span class="shade" aria-hidden="true"></span>
+	{:else}
+		<span class="glow" aria-hidden="true"></span>
+	{/if}
 	<span class="top">
 		<strong class="name">{group.name}</strong>
 		<span class="kind">{t(group.solo ? 'logs.kind.solo' : 'logs.kind.gruppe')}</span>
@@ -73,6 +79,37 @@
 		pointer-events: none;
 		background: radial-gradient(circle, hsl(var(--hue) 90% 62% / 0.34), transparent 65%);
 		filter: blur(10px);
+	}
+	/* Mit Bild: das Bild über die ganze Karte, abgedunkelt, links und unten am dunkelsten (dort stehen die Zahlen).
+	   Die Schrift bleibt hell, auch im hellen Design, weil sie immer auf dem dunklen Bild steht. */
+	.art {
+		--text: #f3f5fa;
+		--dim: rgb(243 245 250 / 0.78);
+		--faint: rgb(243 245 250 / 0.62);
+		--edge: rgb(255 255 255 / 0.14);
+		--fill-strong: rgb(0 0 0 / 0.45);
+		background: #0b0d14;
+	}
+	.image {
+		position: absolute;
+		inset: 0;
+		background-size: cover;
+		background-position: center 35%;
+		transition: transform 0.6s var(--ease);
+	}
+	.art:hover .image {
+		transform: scale(1.04);
+	}
+	.shade {
+		position: absolute;
+		inset: 0;
+		background:
+			linear-gradient(90deg, rgb(8 10 16 / 0.86) 0%, rgb(8 10 16 / 0.62) 55%, rgb(8 10 16 / 0.4) 100%),
+			linear-gradient(0deg, rgb(8 10 16 / 0.75) 0%, transparent 60%);
+	}
+	.art .name,
+	.art b {
+		text-shadow: 0 1px 3px rgb(0 0 0 / 0.6);
 	}
 	.top,
 	.tiers,
@@ -164,6 +201,12 @@
 			transition: none;
 		}
 		.card:hover {
+			transform: none;
+		}
+		.image {
+			transition: none;
+		}
+		.art:hover .image {
 			transform: none;
 		}
 	}

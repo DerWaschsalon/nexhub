@@ -108,6 +108,36 @@ export const matchesKind = (g: DungeonGroup, kind: Kind) => kind === 'alle' || (
 export const killRate = (kills: number, wipes: number): number | null =>
 	kills + wipes ? Math.round((100 * kills) / (kills + wipes)) : null;
 
+/** Bilder der Dungeons (static/dungeons/, eigene Screenshots aus dem Auswahlfenster des Spiels, ohne Oberfläche).
+ * Zugeordnet über ein Stichwort im Namen von Abyss Logs, damit kleine Namensänderungen nicht stören. */
+const DUNGEON_IMAGES: [string, string][] = [
+	['arkanis', 'arkanis'],
+	['corroded', 'corroded'],
+	['deus', 'deus'],
+	['draupnir', 'draupnir'],
+	['fire temple', 'fire-temple'],
+	['horn', 'horn-den'],
+	['krao', 'krao-cave'],
+	['ludra', 'ludra'],
+	['urugugu', 'urugugu'],
+	['vakron', 'vakron']
+];
+
+/** Nightmare wechselt seine Bosse: die Karte zeigt jeden Tag ein anderes Boss-Porträt. Nur der Dungeon „Nightmare“
+ * selbst, nicht „Nightmare Altar“ (anderer Dungeon, Aponos). */
+const NIGHTMARE_BOSSES = ['blood', 'feruk', 'gerod', 'giselle', 'notun', 'pinopi', 'zikel'];
+
+/** Adresse des Bilds eines Dungeons, null ohne Bild */
+export function dungeonImage(name: string, now = new Date()): string | null {
+	const n = name.toLowerCase().trim();
+	if (n === 'nightmare') {
+		const day = Math.floor(now.getTime() / 86_400_000);
+		return `/dungeons/nightmare-${NIGHTMARE_BOSSES[day % NIGHTMARE_BOSSES.length]}.webp`;
+	}
+	const hit = DUNGEON_IMAGES.find(([key]) => n.includes(key));
+	return hit ? `/dungeons/${hit[1]}.webp` : null;
+}
+
 /** Farbton eines Dungeons, fest aus dem Namen: jeder Dungeon leuchtet in seiner Farbe */
 export function dungeonHue(name: string): number {
 	let h = 0;
