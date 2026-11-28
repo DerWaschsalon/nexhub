@@ -119,6 +119,7 @@ const DUNGEON_IMAGES: [string, string][] = [
 	['horn', 'horn-den'],
 	['krao', 'krao-cave'],
 	['ludra', 'ludra'],
+	['sanctum', 'sanctum'],
 	['urugugu', 'urugugu'],
 	['vakron', 'vakron']
 ];
