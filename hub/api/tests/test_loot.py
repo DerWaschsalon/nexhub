@@ -71,3 +71,34 @@ def test_dungeon_ohne_namen_bekommt_den_aus_der_tabelle(client, as_user):
     upload(client, pair(client, admin), nexlog(loot=drops, dungeon_id=600082, dungeon="Dungeon 600082"))
     [dungeon] = as_user(MEMBER).get("/api/loot").json()["dungeons"]
     assert (dungeon["dungeon_id"], dungeon["dungeon"]) == (600082, "Abyssal Forge: Ludra")
+
+
+BOSS_1_START = 1_792_000_000_000 + 300_000
+BOSS_1_MOB = 2_400_001
+
+
+def drop(t_ms: int, mob: int = BOSS_1_MOB, item_id: int = 7) -> dict:
+    return {"t_ms": t_ms, "mob": mob, "item_id": item_id, "count": 1, "owner": "Testheld"}
+
+
+def run_bosses(client, as_user, drops):
+    admin = as_user(ADMIN)
+    run_id = upload(client, pair(client, admin), nexlog(drops=drops)).json()["id"]
+    return admin.get(f"/api/runs/{run_id}").json()["summary"]
+
+
+def test_drop_gehoert_zum_boss_mit_gleicher_monster_id(client, as_user):
+    summary = run_bosses(client, as_user, [drop(BOSS_1_START + 50_000), drop(BOSS_1_START + 50_000, mob=99, item_id=8)])
+    assert summary["drops_tracked"] is True
+    assert summary["bosses"][0]["drops"] == [{"item_id": 7, "count": 1, "owner": "Testheld"}]
+    assert summary["bosses"][1]["drops"] == []
+
+
+def test_drop_ausserhalb_des_fensters_zaehlt_nicht(client, as_user):
+    summary = run_bosses(client, as_user, [drop(BOSS_1_END + 70_000), drop(BOSS_1_START - 5_000)])
+    assert [b["drops"] for b in summary["bosses"]] == [[], []]
+
+
+def test_ohne_drops_feld_nicht_mitgeschrieben(client, as_user):
+    summary = run_bosses(client, as_user, None)
+    assert summary["drops_tracked"] is False

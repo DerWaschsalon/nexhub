@@ -69,7 +69,7 @@ def summarize(log: NexLog) -> dict:
         dealt = int(f.details.get("totalTargetDamage") or (f.model_extra or {}).get("totalDamage") or 0)
         bosses.append({"fight": f.id, "name": f.bossName, "mob": f.mobCode, "start_ms": f.startTimeMs,
                        "duration_ms": f.durationMs, "killed": max_hp > 0 and dealt >= max_hp * KILL_RATIO,
-                       "players": players, "loot": []})
+                       "players": players, "loot": [], "drops": []})
         fight_ms += f.durationMs
         for p in players:
             t = totals.setdefault((p["name"], p["cls"]), {"name": p["name"], "cls": p["cls"], "damage": 0})
@@ -78,7 +78,9 @@ def summarize(log: NexLog) -> dict:
     for p in players:
         p["dps"] = _dps(p["damage"], fight_ms)
     _assign_loot(log, bosses)
-    return {"fight_ms": fight_ms, "players": players, "bosses": bosses, "loot_tracked": log.loot is not None}
+    _assign_drops(log, bosses)
+    return {"fight_ms": fight_ms, "players": players, "bosses": bosses, "loot_tracked": log.loot is not None,
+            "drops_tracked": log.drops is not None}
 
 
 LOOT_CLOCK_MS = 2000  # Würfel-Ereignis und Kampfende kommen aus zwei Uhren
@@ -92,6 +94,21 @@ def _assign_loot(log: NexLog, bosses: list[dict]) -> None:
         before = [b for b in kills if b["start_ms"] + b["duration_ms"] <= drop.t_ms + LOOT_CLOCK_MS]
         if before:
             before[-1]["loot"].append({"item_id": drop.item_id, "count": drop.count})
+
+
+DROP_GRACE_MS = 60_000  # persönliche Drops fallen kurz nach dem Kill, wenn die Leiche geplündert wird
+
+
+def _assign_drops(log: NexLog, bosses: list[dict]) -> None:
+    """Jeden persönlichen Drop dem besiegten Boss mit gleicher Monster-ID zuordnen, in dessen Kampffenster
+    (Beginn bis Ende plus DROP_GRACE_MS, beidseitig LOOT_CLOCK_MS Uhrenspiel) er fällt. Sonst fällt er weg."""
+    for drop in log.drops or []:
+        for b in bosses:
+            start, end = b["start_ms"], b["start_ms"] + b["duration_ms"]
+            if (b["killed"] and b["mob"] == drop.mob
+                    and start - LOOT_CLOCK_MS <= drop.t_ms <= end + DROP_GRACE_MS + LOOT_CLOCK_MS):
+                b["drops"].append({"item_id": drop.item_id, "count": drop.count, "owner": drop.owner})
+                break
 
 
 def _rate(part: int, total: int) -> float:
