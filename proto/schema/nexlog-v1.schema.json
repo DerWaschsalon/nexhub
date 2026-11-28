@@ -168,6 +168,43 @@
       "title": "Death",
       "type": "object"
     },
+    "Drop": {
+      "additionalProperties": false,
+      "description": "Ein Gegenstand, den ein Monster fallen gelassen hat (persönlicher Drop aus dem Mitschnitt).\n`owner` ist der maskierte Spielername, wie er auch in `names` steht.",
+      "properties": {
+        "t_ms": {
+          "title": "T Ms",
+          "type": "integer"
+        },
+        "mob": {
+          "title": "Mob",
+          "type": "integer"
+        },
+        "item_id": {
+          "title": "Item Id",
+          "type": "integer"
+        },
+        "count": {
+          "minimum": 1,
+          "title": "Count",
+          "type": "integer"
+        },
+        "owner": {
+          "maxLength": 64,
+          "title": "Owner",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t_ms",
+        "mob",
+        "item_id",
+        "count",
+        "owner"
+      ],
+      "title": "Drop",
+      "type": "object"
+    },
     "FightHits": {
       "additionalProperties": false,
       "description": "Einzeltreffer eines Kampfes. Eine Zeile pro Treffer, Spalten wie `columns`:\n\nt_ms    Zeit seit Kampfbeginn          actor   Figur, die getroffen hat (actorId)\nowner   bei Beschwörungen deren Figur, sonst 0\nskill   Code wie in details.skills[].code der Kampfdatei (dort steht auch der Name)\ndamage  Schaden inkl. Mehrfachtreffer   multi   Anzahl Mehrfachtreffer\nflags   Merkmale als Bits, Bedeutung in `flags` (crit, back, perfect, double, dot, …)",
@@ -451,6 +488,22 @@
       ],
       "default": null,
       "title": "Loot"
+    },
+    "drops": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/Drop"
+          },
+          "maxItems": 2000,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Drops"
     }
   },
   "required": [
