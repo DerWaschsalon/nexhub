@@ -66,3 +66,23 @@ def table(summaries: list[dict]) -> list[dict]:
         items.sort(key=lambda item: (-item["drops"], item["item_id"]))
         out.append({"mob": boss.mob, "name": boss.name, "kills": boss.kills, "items": items})
     return out
+
+
+def personal_table(kills: list) -> dict[int, dict]:
+    """Persönliche Drops je Boss (mob → {"name", "kills", "items"}) aus den einzelnen Kills (dedupe.unique_kills).
+    Gezählt werden nur Kills, deren Aufnahme Drops meldet; je Kill zählt ein Gegenstand einmal, auch wenn er
+    mehrfach (oder an mehrere Besitzer) fiel."""
+    bosses: dict[int, Boss] = {}
+    for k in kills:
+        if not k.drops_tracked:
+            continue
+        boss = bosses.setdefault(k.mob, Boss(k.mob, k.name))
+        boss.kills += 1
+        for item_id in {d["item_id"] for d in k.drops}:
+            boss.drops[item_id] = boss.drops.get(item_id, 0) + 1
+    out = {}
+    for mob, boss in bosses.items():
+        items = [{"item_id": i, **rate(n, boss.kills)} for i, n in boss.drops.items()]
+        items.sort(key=lambda item: (-item["drops"], item["item_id"]))
+        out[mob] = {"name": boss.name, "kills": boss.kills, "items": items}
+    return out

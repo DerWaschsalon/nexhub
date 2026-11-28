@@ -1,9 +1,13 @@
 """Beute: Zuordnung zum Boss beim Hochladen, Dropraten mit Band (loot.py), Seite nur mit Login."""
+from datetime import UTC, datetime
+
 from nexhub_api.modules.loot import table as loot
+from nexhub_api.modules.loot.items import Item
 from nexhub_api.modules.loot.table import MIN_KILLS
 
 from .conftest import ADMIN, MEMBER
 from .test_devices import pair
+from .test_parses import add_run, db_do
 from .test_runs import nexlog, upload
 
 BOSS_1_END = 1_792_000_000_000 + 300_000 + 100_000  # Boss 1 aus test_runs.fight(): Start plus Dauer
@@ -102,3 +106,70 @@ def test_drop_ausserhalb_des_fensters_zaehlt_nicht(client, as_user):
 def test_ohne_drops_feld_nicht_mitgeschrieben(client, as_user):
     summary = run_bosses(client, as_user, None)
     assert summary["drops_tracked"] is False
+
+
+HOUR = 3_600_000
+T0 = 1_792_000_000_000
+
+
+def kill(start: int, drops: list[tuple[str, int]], mob: int = 5, players: tuple[str, ...] = ("Navonex",)) -> dict:
+    return {"mob": mob, "name": "Boss", "start_ms": start, "duration_ms": 60_000, "killed": True,
+            "players": [{"name": n, "cls": None} for n in players], "loot": [],
+            "drops": [{"item_id": i, "count": 1, "owner": o} for o, i in drops]}
+
+
+def run_summary(*bosses: dict) -> dict:
+    return {"loot_tracked": False, "drops_tracked": True, "players": [], "bosses": list(bosses)}
+
+
+def add_runs(database_url, *summaries: dict) -> None:
+    async def work(sm):
+        for i, s in enumerate(summaries):
+            await add_run(sm, s, start_ms=s["bosses"][0]["start_ms"] + i)
+    db_do(database_url, work)
+
+
+def test_persoenliche_rate_je_boss(client, as_user, database_url):
+    add_runs(database_url, *[run_summary(kill(T0 + n * HOUR, [("Navonex", 9)] if n < 2 else []))
+                             for n in range(20)])
+    [dungeon] = as_user(MEMBER).get("/api/loot").json()["dungeons"]
+    [boss] = dungeon["bosses"]
+    [item] = boss["personal"]
+    assert (item["item_id"], item["drops"], item["kills"], item["one_in"]) == (9, 2, 20, 10.0)
+
+
+def test_doppelter_upload_zaehlt_einmal(client, as_user, database_url):
+    add_runs(database_url,
+             run_summary(kill(T0, [("Navonex", 1), ("Navonex", 2)], players=("Navonex", "Morgan"))),
+             run_summary(kill(T0 + 10_000, [("Navonex", 1)], players=("Navonex", "Morgan"))))
+    [boss] = as_user(MEMBER).get("/api/loot").json()["dungeons"][0]["bosses"]
+    assert boss["kills"] == 1
+    assert sorted((i["item_id"], i["drops"]) for i in boss["personal"]) == [(1, 1), (2, 1)]
+
+
+def test_spieler_liste_und_drops(client, as_user, database_url):
+    add_runs(database_url,
+             run_summary(kill(T0, [("Navonex", 1), ("Morgan", 2)], players=("Navonex", "Morgan"))),
+             run_summary(kill(T0 + HOUR, [("Navonex", 3)])))
+    member = as_user(MEMBER)
+    assert member.get("/api/loot/players").json() == [{"name": "Navonex", "drops": 2}, {"name": "Morgan", "drops": 1}]
+    rows = member.get("/api/loot/players/Navonex").json()
+    assert [(r["item_id"], r["boss"], r["t_ms"]) for r in rows] == [(3, "Boss", T0 + HOUR + 60_000),
+                                                                    (1, "Boss", T0 + 60_000)]
+    assert rows[0]["dungeon"] and rows[0]["name"] is None
+    older = member.get(f"/api/loot/players/Navonex?before_ms={T0 + HOUR}").json()
+    assert [r["item_id"] for r in older] == [1]
+
+
+def test_gegenstand_mit_namen(client, as_user, database_url):
+    async def work(sm):
+        async with sm() as db:
+            db.add(Item(id=1, name_en="Sword", name_de=None, icon="https://cdn/1.png", grade="Epic",
+                        category="Weapon", fetched_at=datetime.now(UTC)))
+            await db.commit()
+    db_do(database_url, work)
+    add_runs(database_url, run_summary(kill(T0, [("Navonex", 1), ("Navonex", 2)])))
+    [boss] = as_user(MEMBER).get("/api/loot").json()["dungeons"][0]["bosses"]
+    by_id = {i["item_id"]: i for i in boss["personal"]}
+    assert (by_id[1]["name"], by_id[1]["icon"], by_id[1]["grade"]) == ("Sword", "https://cdn/1.png", "Epic")
+    assert (by_id[2]["name"], by_id[2]["icon"], by_id[2]["grade"]) == (None, None, None)
