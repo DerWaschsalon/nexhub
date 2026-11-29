@@ -19,7 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm.exc import StaleDataError
 
-from ...aion2 import LANGS, NC, NCError, NotFound, combat_power, item_level, localized
+from ...aion2 import LANGS, NC, NCError, NotFound, combat_power, guild, item_level, localized
 from .models import RunCharacter, Snapshot
 
 log = logging.getLogger(__name__)
@@ -74,6 +74,7 @@ async def fill(nc: NC, row: Snapshot, where: str, items: bool = False) -> None:
         row.status, row.error, row.nc_character_id, row.data = "ok", None, cid, data
         row.combat_power = combat_power(data)
         row.item_level = item_level(data)
+        row.guild = guild(data)
     row.fetched_at = datetime.now(UTC)
 
 

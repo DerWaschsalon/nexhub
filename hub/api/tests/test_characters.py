@@ -67,7 +67,7 @@ def test_upload_legt_an_und_fuellt(make_client, fake, as_user, database_url):
         run_id = upload(c, token, with_servers(nexlog(), {"Testheld": 2302})).json()["id"]
     found = rows(database_url, run_id)
     held, moon = found["Testheld"], found["Moonlin"]
-    assert held.status == "ok" and held.combat_power == 123456 and held.item_level == 2554
+    assert held.status == "ok" and held.combat_power == 123456 and held.item_level == 2554 and held.guild == "Testgilde"
     assert held.nc_character_id == "abc=" and held.server_id == 2302 and held.fetched_at
     assert held.data["v"] == 2 and held.data["de"]["equipment"][0]["name"] == "Testbogen"
     assert "detail" not in held.data["de"]["equipment"][0]  # Werte je Gegenstand nur auf Knopfdruck

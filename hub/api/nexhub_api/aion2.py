@@ -85,6 +85,11 @@ def combat_power(data: dict) -> int | None:
     return (localized(data).get("profile") or {}).get("combat_power")
 
 
+def guild(data: dict) -> str | None:
+    """Legion laut Profil; None ohne Legion."""
+    return (localized(data).get("profile") or {}).get("guild") or None
+
+
 def _stats(rows: object, *fields: str) -> list[dict]:
     """Werte eines Gegenstands: [{id, name, value, …}] ohne leere Zeilen. Die Kennung (z. B. „Critical“)
     ist in jeder Sprache gleich; ratgeber.py erkennt daran verschenkte Werte."""
