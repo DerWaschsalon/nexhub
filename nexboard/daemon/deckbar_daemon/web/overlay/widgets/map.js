@@ -12,6 +12,7 @@ const PLUGIN_FILES = "/__a2plugin__/pet-souls/";
 const ICON_PX = 20; // Teleporter-Symbol, bleibt beim Zoomen gleich groß
 const PULSE_MS = 100; // Cubes pulsieren: so oft neu zeichnen, solange einer da ist
 const STALE_MS = 15_000; // ohne Blickrichtung wird eine so alte Position blass
+const GUESS_CM = 2500; // eine geschätzte Position liegt etwa so weit daneben: gestrichelter Kreis
 const SOURCE_URL = "https://www.aion2timers.com/map/";
 
 function loadScript(url) {
@@ -163,11 +164,17 @@ export default {
         followSetting = follow;
         map.follow = !!follow;
       }
-      me = radar.position ? { pos: radar.position, at: Date.now() - (radar.position_alter || 0) * 1000 } : null;
+      // Beim reinen Laufen schickt das Spiel keine Position: dann die Schätzung aus den auftauchenden Monstern
+      me = radar.schaetzung ? { pos: radar.schaetzung, at: Date.now(), estimated: true }
+        : radar.position ? { pos: radar.position, at: Date.now() - (radar.position_alter || 0) * 1000 } : null;
       const id = mapId();
       map.set({ mapId: id, you: null });
       ui.name.textContent = PET_MAPS[id]?.name || "";
-      ui.status.textContent = data?.punkte?.length ? `${data.punkte.length} Spawnpunkte` : "";
+      const points = data?.punkte?.length ? `${data.punkte.length} Spawnpunkte` : "";
+      ui.status.textContent = me?.estimated ? ["≈ Position geschätzt", points].filter(Boolean).join(" · ") : points;
+      ui.status.title = me?.estimated
+        ? "Geschätzt aus den Monstern, die in Sicht kommen, auf etwa 20 bis 30 m genau. Kämpfen, Ausweichen "
+          + "oder eine Fertigkeit macht sie wieder genau." : "";
     }
 
     /* ---------------------------------------------------------- Zeichnen über dem Kartenbild */
@@ -182,7 +189,7 @@ export default {
       drawn = [];
       if (data?.m && PET_MAPS[map.scene.mapId]?.name === data.name) drawMapData(c, screen);
       drawCubes(c, screen);
-      if (me) drawMe(c, ...screen(me.pos[0], me.pos[1]));
+      if (me) drawMe(c, ...screen(me.pos[0], me.pos[1]), GUESS_CM / perPixel);
     }
 
     function drawMapData(c, screen) {
@@ -219,8 +226,16 @@ export default {
     }
 
     /** Du: ein Pfeil in Blickrichtung, sonst ein Punkt (veraltet blass). */
-    function drawMe(c, x, y) {
+    function drawMe(c, x, y, guessPx) {
       c.save();
+      if (me.estimated) { // wie weit die Schätzung danebenliegen kann
+        c.setLineDash([4, 4]);
+        c.strokeStyle = "rgba(255, 224, 102, .8)";
+        c.lineWidth = 1.5;
+        circle(c, x, y, Math.max(guessPx, 16));
+        c.stroke();
+        c.setLineDash([]);
+      }
       // Stehst du still, altert die Position, die Blickrichtung aber nicht: mit Richtung bleibt der Pfeil kräftig
       c.globalAlpha = !radar.kurs && Date.now() - me.at > STALE_MS ? 0.5 : 1;
       c.fillStyle = "rgba(255, 255, 255, .18)";

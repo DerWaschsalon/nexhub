@@ -250,3 +250,19 @@ async def test_quelle_capture_nimmt_den_mitschnitt_und_ein_wechsel_startet_neu(k
     save(r, "radar", {"source": "capture"})
     assert len(made) == 2 and made[1].capture is r.capture
     await r.disable("radar")
+
+
+def test_karte_bekommt_die_geschaetzte_position(tmp_path, monkeypatch):
+    from deckbar_daemon.aion2.service import RadarService
+    from deckbar_daemon.core import speech
+    monkeypatch.setattr(speech, "CACHE", tmp_path)
+    service = RadarService(spawn_log=None)
+    world = service.world
+    assert service.state()["schaetzung"] is None  # ohne Position
+    monkeypatch.setattr(world, "estimate", lambda: ((4500.0, 0.0, 0.0), True))
+    world.position = (0.0, 0.0, 0.0)
+    state = service.state()
+    assert state["schaetzung"] == (4500.0, 0.0, 0.0)
+    assert state["position"] == (0.0, 0.0, 0.0)  # Cube-Radar und Warnungen bleiben bei der genauen
+    monkeypatch.setattr(world, "estimate", lambda: ((0.0, 0.0, 0.0), False))
+    assert service.state()["schaetzung"] is None

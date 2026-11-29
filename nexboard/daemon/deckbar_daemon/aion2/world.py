@@ -5,7 +5,8 @@ from __future__ import annotations
 import math
 import threading
 import time
-from collections import Counter
+from collections import Counter, deque
+from collections.abc import Callable
 
 from ..core.packets import PacketSource
 from ..core.packets.messages import (
@@ -31,10 +32,23 @@ JUMP_AGE_S = 10  # … außer die letzte ist älter
 HEADING_FROM_CM = 100  # Laufrichtung erst ab 1 m Weg neu bestimmen
 GUESS_AFTER = 100  # so viele Vitals ohne sichere ID, dann gilt die häufigste Entity als eigene
 
+# Position beim reinen Laufen schätzen: Das Spiel schickt dann nichts über dich, aber Monster tauchen etwa 10 bis
+# 33 m vor dir auf. Ihre Mitte, ein Stück zurück zur letzten genauen Position, liegt auf etwa 20 bis 30 m genau
+# (Werte nach den Messungen, die Shugo's Ledger beschreibt).
+EXACT_S = 3.0  # so lange gilt die letzte genaue Position allein
+ARRIVALS_S = 8.0  # Monster, die so kürzlich aufgetaucht sind, zählen …
+ARRIVALS_MIN = 2  # … mindestens so viele
+BACK_CM = 1500  # sie tauchen meist vor dir auf: ihre Mitte so weit zurück
+REACH_CM = 6000  # weiter von der letzten genauen Position entfernt (60 m plus 15 m je Sekunde seither,
+REACH_CM_PER_S = 1500  # schneller als Fliegen) ist es keins um dich herum
+PLAYER_SUMMONS = range(2_920_000, 2_930_000)  # Geister und Bodenzauber der Spieler erscheinen bei ihnen, nicht bei dir
+
 
 class World:
     def __init__(self, character_name: str = "") -> None:
         self.lock = threading.Lock()
+        self.clock: Callable[[], float] = time.time
+        self._arrivals: deque[tuple[float, float, float, float]] = deque(maxlen=64)  # Zeit, x, y, z neuer Monster
         self.character_name = character_name
         self._name_bytes = (character_name.encode(), character_name.encode("utf-16le")) if character_name else ()
         self.own_id: int | None = None
@@ -93,11 +107,13 @@ class World:
     def _on_teleport(self, m: Teleport) -> None:
         """Entity-IDs gelten nur bis zum nächsten Teleport oder Zonenwechsel."""
         self.own_id, self.own_id_sure = None, False
+        self._arrivals.clear()  # die Monster bleiben zurück
         if m.position:
             self._set(m.position)
 
     # ------------------------------------------------------------ wo bin ich
     def _on_zone(self, m: ZoneChange) -> None:
+        self._arrivals.clear()
         self.zone = m.zone
         self.dungeon = ZONES.get(m.zone)  # None = kein Dungeon
 
@@ -105,6 +121,9 @@ class World:
         self.dungeon_ends_at = m.ends_at
 
     def _on_npc(self, m: NpcSeen) -> None:
+        if m.position and m.npc not in PLAYER_SUMMONS:
+            with self.lock:
+                self._arrivals.append((self.clock(), *m.position[:3]))
         if m.npc in BOSSES:
             self.dungeon, self.bosses[m.entity] = BOSSES[m.npc], m.npc
             self.boss_since[m.entity] = time.time()
@@ -127,13 +146,13 @@ class World:
     def _set(self, position: Position) -> None:
         if valid(*position):
             with self.lock:
-                self.position, self.position_time = position, time.time()
+                self.position, self.position_time = position, self.clock()
                 self._note_heading(position[0], position[1])
 
     def _set_checked(self, position: Position) -> None:
         """Position aus einer ungeprüften Quelle: nur nah an der letzten (oder wenn die alt ist)."""
         last = self.position
-        if last and time.time() - self.position_time < JUMP_AGE_S \
+        if last and self.clock() - self.position_time < JUMP_AGE_S \
                 and math.hypot(position[0] - last[0], position[1] - last[1]) > MAX_JUMP_CM:
             return
         self._set(position)
@@ -153,4 +172,24 @@ class World:
                 self.heading = (dx / way, dy / way)
 
     def position_age(self) -> float | None:
-        return time.time() - self.position_time if self.position else None
+        return self.clock() - self.position_time if self.position else None
+
+    def estimate(self) -> tuple[Position | None, bool]:
+        """Wo du bist und ob geschätzt: die letzte genaue Position, solange sie frisch ist; danach, wenn genug
+        Monster seither in Sicht kamen, deren Mitte, zurückgerückt zur letzten genauen; sonst die letzte genaue."""
+        now = self.clock()
+        with self.lock:
+            last, since = self.position, self.position_time
+            if last is None or now - since <= EXACT_S:
+                return last, False
+            recent = [a for a in self._arrivals if a[0] > since and now - a[0] <= ARRIVALS_S
+                      and math.hypot(a[1] - last[0], a[2] - last[1]) <= REACH_CM + REACH_CM_PER_S * (a[0] - since)]
+        if len(recent) < ARRIVALS_MIN:
+            return last, False
+        x, y, z = (sum(a[i] for a in recent) / len(recent) for i in (1, 2, 3))
+        dx, dy = last[0] - x, last[1] - y
+        way = math.hypot(dx, dy)
+        if way > 0:
+            back = min(BACK_CM, way)
+            x, y = x + dx / way * back, y + dy / way * back
+        return (x, y, z), True
