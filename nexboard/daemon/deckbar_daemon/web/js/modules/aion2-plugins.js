@@ -7,7 +7,7 @@ const PERMISSION_TEXT = {
   storage: "permStorage", notify: "permNotify", widgets: "permWidgets", window: "permWindow",
   "events:character": "permCharacter", "feed:boss-timers": "permBossTimers", fps: "permFps",
   screenshot: "permScreenshot", "events:death-recap": "permDeathRecap", "events:loot-rolls": "permLootRolls",
-  "events:black-market": "permBlackMarket", "events:kda": "permKda",
+  "events:black-market": "permBlackMarket", "events:kda": "permKda", "events:loot": "permLoot",
 };
 
 let texts = {};

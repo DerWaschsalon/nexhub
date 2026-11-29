@@ -72,7 +72,7 @@ STORAGE_KEY = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 # Nummerierte Ereignisse aus deckbar-capture (feed.rs) → Recht, das ein Plugin dafür braucht (wie mod.rs im Meter)
 NUMBERED_FEEDS = {"deathRecap": "events:death-recap", "lootRoll": "events:loot-rolls",
-                  "blackMarket": "events:black-market", "kda": "events:kda"}
+                  "blackMarket": "events:black-market", "kda": "events:kda", "loot": "events:loot"}
 
 
 @dataclass

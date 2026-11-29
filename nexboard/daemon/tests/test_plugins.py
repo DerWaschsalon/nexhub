@@ -303,6 +303,16 @@ async def test_ereignisse_nur_mit_berechtigung(host, cdn):
     assert {e[1]["plugin"] for e in host.emitted} == {"beute", "ping"}
 
 
+async def test_beute_nur_mit_recht_events_loot(host, cdn):
+    cdn.add("ledger", permissions=["storage", "events:loot"])
+    cdn.add("wuerfel", permissions=["storage", "events:loot-rolls"])
+    await host.install("ledger")
+    await host.install("wuerfel")
+    data = {"kind": "items", "at": 7, "items": [], "atPlace": {"map": 1}}
+    await host._on_capture("plugin_feed", {"event": "loot", "data": data, "at": 7})
+    assert [(p.plugin, p.event, p.data) for p in host.pending] == [("ledger", "loot", data)]
+
+
 async def test_schwarzmarkt_und_kda_nur_mit_ihrem_recht(host, cdn):
     cdn.add("markt", permissions=["storage", "events:black-market"])
     cdn.add("pvp", permissions=["storage", "events:kda"])
