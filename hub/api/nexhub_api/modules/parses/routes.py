@@ -31,7 +31,6 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, func, select
 
-from ...aion2 import localized
 from ...deps import DB, AdminUser, CurrentDevice, CurrentUser
 from ...routes.public import not_for_search_engines
 from ..bis.abysslogs import REGION, abyss_class
@@ -147,9 +146,9 @@ def _utc(at: datetime) -> datetime:
 
 async def _character_legions(db: DB) -> dict[str, str]:
     """Legion je Charaktername laut seiner jüngsten Momentaufnahme ("" ohne Legion)."""
-    rows = await db.execute(select(RunCharacter.name, RunCharacter.data).where(
+    rows = await db.execute(select(RunCharacter.name, RunCharacter.guild).where(
         RunCharacter.status == "ok", RunCharacter.data.is_not(None)).order_by(RunCharacter.fetched_at))
-    return {name: (localized(data).get("profile") or {}).get("guild") or "" for name, data in rows.all()}
+    return {name: guild or "" for name, guild in rows.all()}
 
 
 class Guild(NamedTuple):

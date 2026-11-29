@@ -25,11 +25,12 @@ import hashlib
 import logging
 import secrets
 from datetime import UTC, datetime
+from functools import lru_cache
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from fastapi.responses import FileResponse
-from nexproto import NexLogError, dungeon_label, unpack
+from nexproto import NexLog, NexLogError, dungeon_label, unpack
 from nexproto.nexlog import MAX_PACKED
 from nexproto.runreport import RunReport
 from pydantic import BaseModel
@@ -334,10 +335,11 @@ async def run_overview(run_id: int, user: CurrentUser, db: DB, settings: Setting
         if amount:
             into.setdefault(player, RunAmount(player=player, cls=cls, amount=0)).amount += amount
 
-    for boss in run.summary.get("bosses", []):
-        try:
-            detail = await load_fight_detail(settings, run, boss["fight"])
-        except HTTPException:
+    bosses = run.summary.get("bosses", [])
+    details = await load_fight_details(settings, run, {boss["fight"] for boss in bosses})
+    for boss in bosses:
+        detail = details.get(boss["fight"])
+        if detail is None:
             continue
         classes = {p["name"]: p.get("cls") for p in detail["players"]}
         for d in detail.get("deaths") or []:
@@ -391,18 +393,34 @@ async def unshare(run_id: int, user: CurrentUser, db: DB) -> Shared:
     return Shared(share_url=None)
 
 
-async def load_fight_detail(settings: Settings, run: Run, fight_id: str) -> dict:
-    """Kampf-Details aus der abgelegten Datei; dazu die Reihenfolge der Spieler im ganzen Run,
-    damit jeder Spieler in allen Kämpfen dieselbe Farbe bekommt."""
-    def work() -> dict | None:
-        nexlog = unpack(run_file(settings, run.id).read_bytes())
-        fight = next((f for f in nexlog.fights if f.id == fight_id), None)
-        return fight_detail(nexlog, fight) if fight else None
+@lru_cache(maxsize=2)
+def _unpacked(path: Path, sha256: str) -> NexLog:
+    """Entpackte Datei eines Runs. Entpacken dauert bei großen Runs fast eine Sekunde, deshalb bleiben die zwei
+    zuletzt geöffneten im Speicher (je bis etwa 60 MB): Übersicht und Klicks von Kampf zu Kampf entpacken nur
+    einmal. Die Datei ändert sich nach dem Hochladen nie; `sha256` gehört nur zum Schlüssel, weil SQLite die ID
+    eines gelöschten Runs neu vergeben kann."""
+    del sha256
+    return unpack(path.read_bytes())
 
-    detail = await asyncio.to_thread(work)
+
+async def load_fight_details(settings: Settings, run: Run, fight_ids: set[str]) -> dict[str, dict]:
+    """Details der Kämpfe `fight_ids` aus der abgelegten Datei, je Kampf-ID; fehlende Kämpfe fehlen auch hier.
+    Dazu die Reihenfolge der Spieler im ganzen Run, damit jeder Spieler in allen Kämpfen dieselbe Farbe bekommt."""
+    def work() -> dict[str, dict]:
+        nexlog = _unpacked(run_file(settings, run.id), run.sha256)
+        return {f.id: fight_detail(nexlog, f) for f in nexlog.fights if f.id in fight_ids}
+
+    details = await asyncio.to_thread(work)
+    run_players = [p["name"] for p in run.summary.get("players", [])]
+    for detail in details.values():
+        detail["run_players"] = run_players
+    return details
+
+
+async def load_fight_detail(settings: Settings, run: Run, fight_id: str) -> dict:
+    detail = (await load_fight_details(settings, run, {fight_id})).get(fight_id)
     if detail is None:
         raise HTTPException(404, "Kampf nicht in diesem Run")
-    detail["run_players"] = [p["name"] for p in run.summary.get("players", [])]
     return detail
 
 

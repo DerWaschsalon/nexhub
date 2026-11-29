@@ -57,6 +57,8 @@ class Snapshot:
     nc_character_id: Mapped[str | None] = mapped_column(String(128))
     combat_power: Mapped[int | None] = mapped_column(BigInteger)
     item_level: Mapped[int | None] = mapped_column(Integer)
+    # Legion aus `data`, eigene Spalte, damit die Gilde nicht alle Momentaufnahmen (je ~180 KB) laden muss
+    guild: Mapped[str | None] = mapped_column(String(64))
     data: Mapped[dict | None] = mapped_column(JSON)
     error: Mapped[str | None] = mapped_column(String(200))
     fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

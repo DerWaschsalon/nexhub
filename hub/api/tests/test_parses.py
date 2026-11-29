@@ -184,6 +184,7 @@ def new_run(database_url, s: dict, share_token: str | None = None, legion: str |
 
 def snapshot(run_id: int, name: str, legion: str, at: datetime | None = None, cp: int | None = None) -> RunCharacter:
     return RunCharacter(run_id=run_id, name=name, status="ok", fetched_at=at or datetime.now(UTC), combat_power=cp,
+                        guild=legion or None,
                         data={"v": 2, "en": {"profile": {"name": name, "guild": legion}}, "de": {}})
 
 
