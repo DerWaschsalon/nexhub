@@ -3,7 +3,7 @@
 //! Ereignis-Schleife liest (Feldboss-Karte, Abyss, Todesursachen, Würfeln, Schwarzmarkt, Kills/Tode).
 //!
 //!   stdout  {"type":"plugin_character","data":…}         bei jeder Änderung
-//!           {"type":"plugin_feed","event":"bossMap"|"abyss"|"deathRecap"|"lootRoll"|"blackMarket"|"kda"|"drop",
+//!           {"type":"plugin_feed","event":"bossMap"|"abyss"|"deathRecap"|"lootRoll"|"blackMarket"|"kda"|"loot"|"drop",
 //!            "data":…,"at":ms}
 //!           {"type":"plugin_feed","event":"dropFeed","data":{"party":bool},"at":ms}   einmal beim Start:
 //!            dieser Mitschnitt liefert Drops (party: auch die der Gruppe, nur mit Feature drop-owner)
@@ -130,18 +130,28 @@ impl Feed {
         if let Some((next, events)) = storage.loot_since(self.loot_seq) {
             self.loot_seq = next;
             let profile = storage.local_profile();
-            let you = profile.name.as_deref();
-            for event in &events {
-                if let LootEvent::Drops { at, drops, at_place } = event {
-                    for d in drops {
-                        if let Some(data) = drop_event(&Seen::from(d), *at, at_place.dungeon, you) {
-                            out.send(&Message::PluginFeed { event: "drop", at: *at, data: &data });
-                        }
-                    }
+            for (event, at, data) in loot_messages(&events, profile.name.as_deref()) {
+                out.send(&Message::PluginFeed { event, at, data: &data });
+            }
+        }
+    }
+}
+
+/// Je Beute-Ereignis: `loot` unverändert wie im Meter (Plugins mit `events:loot`), bei Drops dazu
+/// je eigenem oder Gruppen-Drop ein `drop` für die Beuteliste im Hub.
+fn loot_messages(events: &[LootEvent], you: Option<&str>) -> Vec<(&'static str, i64, Value)> {
+    let mut out = Vec::new();
+    for event in events {
+        out.push(("loot", event.at(), serde_json::to_value(event).unwrap_or_default()));
+        if let LootEvent::Drops { at, drops, at_place } = event {
+            for d in drops {
+                if let Some(data) = drop_event(&Seen::from(d), *at, at_place.dungeon, you) {
+                    out.push(("drop", *at, data));
                 }
             }
         }
     }
+    out
 }
 
 /// Liefert der Mitschnitt auch die Drops der Gruppe? Deren Besitzernamen gibt es nur mit dem
@@ -247,6 +257,36 @@ mod tests {
         // so sieht es ohne Patch aus: kein Name, Gruppen-Drops fallen weg, eigene bekommen den Profilnamen
         assert!(drop_event(&seen(Owner::Party, None, Some(5)), 1, 0, Some("Navonex")).is_none());
         assert_eq!(drop_event(&seen(Owner::You, None, Some(5)), 1, 0, Some("Navonex")).unwrap()["owner"], "Navonex");
+    }
+
+    fn dropped(owner: Owner) -> DropSeen {
+        DropSeen {
+            source: 1,
+            mob: Some(5),
+            item: 100,
+            count: 2,
+            owner,
+            #[cfg(feature = "drop-owner")]
+            owner_name: None,
+        }
+    }
+
+    #[test]
+    fn jedes_beute_ereignis_geht_als_loot_an_die_plugins() {
+        use a2tools_dps_meter_lib::capture::loot::Whereabouts;
+        let at_place = Whereabouts { map: 3, dungeon: 7, ..Default::default() };
+        let events = [
+            LootEvent::Kill { at: 10, entity: 4, mob: 5, by_you: true, by_party: false, at_place },
+            LootEvent::Drops { at: 11, drops: vec![dropped(Owner::You), dropped(Owner::Other)], at_place },
+        ];
+        let msgs = loot_messages(&events, Some("Navonex"));
+        let kinds: Vec<_> = msgs.iter().map(|(e, at, _)| (*e, *at)).collect();
+        assert_eq!(kinds, [("loot", 10), ("loot", 11), ("drop", 11)]);
+        assert_eq!(msgs[0].2["kind"], "kill");
+        assert_eq!(msgs[0].2["byYou"], true);
+        assert_eq!(msgs[0].2["atPlace"]["dungeon"], 7);
+        assert_eq!(msgs[1].2["drops"].as_array().unwrap().len(), 2);
+        assert_eq!(msgs[2].2["owner"], "Navonex");
     }
 
     #[test]
