@@ -1,5 +1,5 @@
-<!-- Ein Bosskampf: Reiter Schaden (Verlauf + Rangliste), Fähigkeiten, Zeitleiste, Tode (mit Ursache und
-     Warnung, wenn das Radar im NexBoard lief). -->
+<!-- Ein Bosskampf: Reiter Schaden (Verlauf, Rangliste, Gruppe mit Stagger und Ping), Heilung, Erlitten,
+     Fähigkeiten, Zeitleiste, Tode (mit Ursache und Warnung, wenn das Radar im NexBoard lief). -->
 <script lang="ts">
 	import Tabs from '#lib/components/Tabs.svelte';
 	import type { Snippet } from 'svelte';
@@ -9,16 +9,19 @@
 	import { skillName } from '../names.svelte.ts';
 	import BuffTimeline from './BuffTimeline.svelte';
 	import DpsChart from './DpsChart.svelte';
+	import GroupTable from './GroupTable.svelte';
+	import HealView from './HealView.svelte';
 	import PlayerName from './PlayerName.svelte';
 	import RankBars from './RankBars.svelte';
 	import SkillTable from './SkillTable.svelte';
 	import SkillTimeline from './SkillTimeline.svelte';
+	import TakenTable from './TakenTable.svelte';
 
 	/** badge: Zusatz je Spieler in der Rangliste, von der Seite mitgegeben (z. B. der Parse) */
 	let { fight, badge }: { fight: Fight; badge?: Snippet<[Player]> } = $props();
 
-	type Tab = 'damage' | 'skills' | 'timeline' | 'deaths';
-	const TABS: Tab[] = ['damage', 'skills', 'timeline', 'deaths'];
+	type Tab = 'damage' | 'heal' | 'taken' | 'skills' | 'timeline' | 'deaths';
+	const TABS: Tab[] = ['damage', 'heal', 'taken', 'skills', 'timeline', 'deaths'];
 
 	let tab = $state<Tab>('damage');
 	let player = $state<string | null>(null);
@@ -53,6 +56,11 @@
 		<p class="dim hint">{t('logs.rank.hint')}</p>
 		<RankBars players={fight.players} selected={player} onSelect={(n) => (player = player === n ? null : n)} {badge} />
 	</section>
+	<GroupTable {fight} />
+{:else if tab === 'heal'}
+	<HealView heal={fight.heal} />
+{:else if tab === 'taken'}
+	<TakenTable players={fight.players} />
 {:else if tab === 'skills' && selected}
 	<section class="glass pad">
 		{@render picker()}

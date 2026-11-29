@@ -15,6 +15,12 @@
 
 	const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 	const COLUMNS = ['hits', 'crit', 'min', 'max', 'avg', 'back', 'parry', 'perfect', 'double', 'multi'];
+	// Weitere Werte des Meters: nur als Spalte, wenn eine Fähigkeit des Spielers sie hat
+	const RATES = ['shield_block', 'perfect_block', 'iron_wall', 'regeneration'] as const;
+	const AMOUNTS = ['miss', 'resist', 'regen', 'stagger'] as const;
+	type Extra = (typeof RATES)[number] | (typeof AMOUNTS)[number];
+	const extras = $derived(([...RATES, ...AMOUNTS] as Extra[]).filter((c) => player.skills.some((s) => (s[c] ?? 0) > 0)));
+	const isRate = (c: Extra) => (RATES as readonly string[]).includes(c);
 
 	const open = new SvelteSet<number>();
 	const color = $derived(classColor(player.cls));
@@ -43,6 +49,7 @@
 				<th class="right">{t('logs.skills.col.damage')}</th>
 				<th>{t('logs.skills.col.pct')}</th>
 				{#each COLUMNS as c (c)}<th class="right">{t(`logs.skills.col.${c}`)}</th>{/each}
+				{#each extras as c (c)}<th class="right">{t(`logs.skills.col.${c}`)}</th>{/each}
 			</tr>
 		</thead>
 		<tbody>
@@ -85,10 +92,13 @@
 					<td class="right num">
 						{#if s.multi_hits}{s.multi_hits}× (<Num value={s.multi_damage} />){:else}–{/if}
 					</td>
+					{#each extras as c (c)}
+						<td class="right num">{#if isRate(c)}{rate(s[c] ?? 0)}{:else}<Num value={s[c] ?? 0} dash />{/if}</td>
+					{/each}
 				</tr>
 				{#if isOpen}
 					<tr class="detail">
-						<td colspan={3 + COLUMNS.length}>
+						<td colspan={3 + COLUMNS.length + extras.length}>
 							<div class="detail-body">
 								<div>
 									<span class="dim">{t('logs.skills.specsActive')}</span>
@@ -113,8 +123,13 @@
 		</tbody>
 	</table>
 </div>
+{#if extras.some(isRate)}<p class="dim hint">{t('logs.skills.defenseHint')}</p>{/if}
 
 <style>
+	.hint {
+		margin-top: 10px;
+		font-size: 13px;
+	}
 	.head {
 		display: flex;
 		flex-wrap: wrap;

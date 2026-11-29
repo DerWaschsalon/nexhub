@@ -134,6 +134,32 @@
 			</div>
 		</section>
 
+		{#each [{ key: 'heal', rows: ov.heal }, { key: 'taken', rows: ov.taken }] as part (part.key)}
+			{#if part.rows.length}
+				<section class="glass panel">
+					<h2>{t(`logs.sum.${part.key}`)}</h2>
+					<div class="table-wrap">
+						<table class="table">
+							<thead>
+								<tr>
+									<th>{t('logs.sum.col.player')}</th>
+									<th class="right">{t('logs.sum.col.amount')}</th>
+								</tr>
+							</thead>
+							<tbody>
+								{#each part.rows as r (r.player)}
+									<tr>
+										<td><PlayerName name={r.player} cls={r.cls} size={20} /></td>
+										<td class="right num">{formatCompact(r.amount)}</td>
+									</tr>
+								{/each}
+							</tbody>
+						</table>
+					</div>
+				</section>
+			{/if}
+		{/each}
+
 		<section class="glass panel">
 			<h2>{t('logs.sum.deaths')} <span class="accent">({ov.deaths.length})</span></h2>
 			{#if ov.deaths.length}

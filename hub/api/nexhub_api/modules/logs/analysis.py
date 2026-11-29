@@ -131,19 +131,36 @@ def fight_detail(log: NexLog, fight: A2Fight) -> dict:
     """Ein Kampf im Detail:
 
     {fight, name, mob, duration_ms, killed, max_hp,
-     players: [{actor, name, cls, damage, dps, skills: [{code, name, dot, damage, share, hits,
+     players: [{actor, name, cls, damage, dps, level, gear_score, combat_power,   None, wenn der Meter es nicht kennt
+               taken, taken_hits, blocked: {shield_block, perfect_block, parry, perfect_parry, iron_wall} | None,
+               stagger,                                         Stagger-Punkte gegen den Boss
+               skills: [{code, name, dot, damage, share, hits,
                crit, back, perfect, double, parry,              Quoten in Prozent der Treffer
+               shield_block, perfect_block, iron_wall, regeneration,   Abwehr des Bosses, in Prozent der Treffer
+               miss, resist, regen, stagger,                    Anzahl, Anzahl, Betrag, Stagger-Punkte
                min, max, avg, multi_hits, multi_damage,         Schaden je Treffer, Mehrfachtreffer
                specs, casts}]}],                                aktive Spezialisierungen (1–5), Zeitpunkte in ms
+     heal: [{actor, name, cls, heal, hps, party_heal, regen, skills: [{code, name, heal, hits, crit, share}]}],
+     stagger: [{start_ms, end_ms, max, result, missing}],        Stagger-Leisten (ms seit Beginn); result: break,
+                                                                 reset, death, despawn, fightEnd; missing: Rest
+     ping: {avg, max, points: [[t_ms, ping_ms]]} oder None,
      buffs: [{actor, by, id, up, segments: [[start, ende, stapel, wie]]}],  auf Spielern und dem Boss
      timeline: {bucket_ms, players: [{actor, damage: [je Sekunde]}]} oder None ohne Einzeltreffer,
      deaths: [{name, t_ms, revived_ms, skill, warning, lead_ms}]}    Ursache vom Radar, sonst None
     """
     names = {a.actorId: (player_name(log, a), JOB_CLASSES.get(a.jobId)) for a in fight.actors}
+    extra = fight.model_extra or {}
+    stagger_by = _stagger_points(extra.get("stagger"))
     skills: dict[int, list[dict]] = {}
     for s in fight.details.get("skills") or []:
         dmg, hits = max(0, int(s.get("dmg") or 0)), int(s.get("time") or 0)
         skills.setdefault(s["actorId"], []).append({
+            "shield_block": _rate(_int(s.get("shieldBlock")), hits),
+            "perfect_block": _rate(_int(s.get("perfectBlock")), hits),
+            "iron_wall": _rate(_int(s.get("ironWall")), hits),
+            "regeneration": _rate(_int(s.get("regeneration")), hits),
+            "miss": _int(s.get("miss")), "resist": _int(s.get("resist")), "regen": _int(s.get("regen")),
+            "stagger": stagger_by.get((s["actorId"], s.get("code")), 0),
             "code": s.get("code"), "name": s.get("name") or f"#{s.get('code')}", "dot": bool(s.get("isDot")),
             "damage": dmg, "hits": hits, "crit": _rate(int(s.get("crit") or 0), hits),
             "back": _rate(int(s.get("back") or 0), hits), "perfect": _rate(int(s.get("perfect") or 0), hits),
@@ -153,6 +170,7 @@ def fight_detail(log: NexLog, fight: A2Fight) -> dict:
             "multi_hits": int(s.get("multiHitCount") or 0), "multi_damage": int(s.get("multiHitDamage") or 0),
             "specs": [i + 1 for i, on in enumerate(_list(s.get("specs"))[:5]) if on is True],
             "casts": sorted(_ints(s.get("hitTimestamps"), MAX_CASTS))})
+    actors = {a.actorId: a.model_extra or {} for a in fight.actors}
     players = []
     for actor, rows in skills.items():
         total = sum(r["damage"] for r in rows)
@@ -162,9 +180,11 @@ def fight_detail(log: NexLog, fight: A2Fight) -> dict:
             r["share"] = _rate(r["damage"], total)
         name, cls = names.get(actor, (f"#{actor}", None))
         players.append({"actor": actor, "name": name, "cls": cls, "damage": total,
-                        "dps": _dps(total, fight.durationMs),
+                        "dps": _dps(total, fight.durationMs), **_actor_stats(actors.get(actor)),
+                        "stagger": sum(v for (a, _), v in stagger_by.items() if a == actor),
                         "skills": sorted((r for r in rows if r["damage"]), key=lambda r: -r["damage"])})
     players.sort(key=lambda p: -p["damage"])
+    heal = _heal(fight, names, actors)
 
     timeline = None
     hits = log.hits.get(fight.id)
@@ -180,7 +200,6 @@ def fight_detail(log: NexLog, fight: A2Fight) -> dict:
     deaths = [_with_cause(log, fight, {"name": names[d["actorId"]][0], "t_ms": int(d.get("tsMs") or 0),
                                        "revived_ms": d.get("revivedMs")})
               for d in fight.details.get("deaths") or [] if d.get("actorId") in names]
-    extra = fight.model_extra or {}
     target = extra.get("targetId") or fight.details.get("targetId")
     # Buffs und Debuffs auf den Spielern des Kampfes und auf dem Boss (Debuffs der Gruppe)
     on_whom = set(names) | ({target} if isinstance(target, int) else set())
@@ -196,5 +215,78 @@ def fight_detail(log: NexLog, fight: A2Fight) -> dict:
             "killed": max_hp > 0 and dealt >= max_hp * KILL_RATIO, "max_hp": max_hp,
             "target": target if isinstance(target, int) else None,
             "players": players, "timeline": timeline, "deaths": sorted(deaths, key=lambda d: d["t_ms"]),
-            "buffs": [b for b in buffs if b["segments"]]}
+            "buffs": [b for b in buffs if b["segments"]], "heal": heal,
+            "stagger": _stagger_windows(extra.get("stagger")), "ping": _ping(fight.details.get("pingHistory"))}
+
+
+def _int(value: object) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+def _opt_int(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
+
+
+BLOCKED = {"shield_block": "shieldBlock", "perfect_block": "perfectBlock", "parry": "parry",
+           "perfect_parry": "perfectParry", "iron_wall": "ironWall"}
+
+
+def _actor_stats(a: dict | None) -> dict:
+    """Was der Meter über einen Spieler im Kampf weiß: Stufe, Ausrüstung, erlittener Schaden und Abwehr."""
+    a = a or {}
+    got = a.get("received")
+    return {"level": _opt_int(a.get("level")), "gear_score": _opt_int(a.get("gearScore")),
+            "combat_power": _opt_int(a.get("combatPower")), "taken": _int(a.get("damageReceived")),
+            "taken_hits": _int(a.get("hitsReceived")),
+            "blocked": {k: _int(got.get(v)) for k, v in BLOCKED.items()} if isinstance(got, dict) else None}
+
+
+def _heal(fight: A2Fight, names: dict, actors: dict[int, dict]) -> list[dict]:
+    """Heilung je Spieler aus details.healSkills (Heilung, Schilde), die größte zuerst."""
+    rows: dict[int, list[dict]] = {}
+    for s in _list(fight.details.get("healSkills")):
+        if not isinstance(s, dict) or not isinstance(s.get("actorId"), int):
+            continue
+        amount, hits = max(0, _int(s.get("dmg"))), _int(s.get("time"))
+        if amount:
+            rows.setdefault(s["actorId"], []).append({
+                "code": s.get("code"), "name": s.get("name") or f"#{s.get('code')}", "heal": amount, "hits": hits,
+                "crit": _rate(_int(s.get("crit")), hits)})
+    out = []
+    for actor, skills in rows.items():
+        total = sum(r["heal"] for r in skills)
+        for r in skills:
+            r["share"] = _rate(r["heal"], total)
+        name, cls = names.get(actor, (f"#{actor}", None))
+        a = actors.get(actor) or {}
+        out.append({"actor": actor, "name": name, "cls": cls, "heal": total, "hps": _dps(total, fight.durationMs),
+                    "party_heal": _int(a.get("partyHeal")), "regen": _int(a.get("regen")),
+                    "skills": sorted(skills, key=lambda r: -r["heal"])})
+    return sorted(out, key=lambda h: -h["heal"])
+
+
+def _stagger_points(bars: object) -> dict[tuple[int, int], int]:
+    """Stagger-Punkte je (Spieler, Fähigkeit) aus allen Leisten des Kampfes."""
+    out: dict[tuple[int, int], int] = {}
+    for bar in _list(bars):
+        for h in _list(bar.get("hits") if isinstance(bar, dict) else None):
+            if isinstance(h, dict) and isinstance(h.get("actor"), int):
+                key = (h["actor"], h.get("skill"))
+                out[key] = out.get(key, 0) + _int(h.get("value"))
+    return out
+
+
+def _stagger_windows(bars: object) -> list[dict]:
+    return [{"start_ms": _int(b.get("start")), "end_ms": _int(b.get("end")), "max": _int(b.get("max")),
+             "result": str(b.get("ended") or b.get("result") or ""), "missing": _int(b.get("missing"))}
+            for b in _list(bars) if isinstance(b, dict)]
+
+
+def _ping(history: object) -> dict | None:
+    points = [[p["tsMs"], p["pingMs"]] for p in _list(history)
+              if isinstance(p, dict) and isinstance(p.get("tsMs"), int) and isinstance(p.get("pingMs"), int)]
+    if not points:
+        return None
+    values = [v for _, v in points]
+    return {"avg": round(sum(values) / len(values)), "max": max(values), "points": points}
 

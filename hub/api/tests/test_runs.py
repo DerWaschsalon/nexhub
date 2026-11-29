@@ -337,6 +337,73 @@ def test_dungeon_kennzahlen_und_filter(client, as_user):
     assert client.get("/api/runs/dungeons").status_code == 401
 
 
+def kampf_mit_allem() -> bytes:
+    """Kampf 1 mit Heilung, erlittenem Schaden, Abwehr-Werten je Fähigkeit, Stagger und Ping."""
+    f = fight(1)
+    f["actors"][0].update({"level": 45, "gearScore": 2933, "combatPower": 212_238, "partyHeal": 0, "regen": 1500,
+                           "damageReceived": 83_650, "hitsReceived": 20,
+                           "received": {"shieldBlock": 3, "perfectBlock": 1, "parry": 2, "perfectParry": 0,
+                                        "ironWall": 5}})
+    f["actors"][1].update({"level": 44, "partyHeal": 4000, "damageReceived": 1000, "hitsReceived": 2})
+    f["details"]["skills"][0].update({"shieldBlock": 2, "perfectBlock": 1, "ironWall": 5, "regeneration": 1,
+                                      "miss": 3, "resist": 1, "regen": 250})
+    f["details"]["healSkills"] = [
+        {"actorId": 2, "code": 12720000, "name": "Heilendes Licht", "dmg": 30_000, "time": 6, "crit": 3},
+        {"actorId": 2, "code": 12730000, "name": "Schild", "dmg": 10_000, "time": 4},
+        {"actorId": 1, "code": 14000000, "name": "Selbstheilung", "dmg": 5_000, "time": 1},
+        {"actorId": 2, "code": 12740000, "name": "Nichts", "dmg": 0, "time": 0}]
+    f["details"]["pingHistory"] = [{"tsMs": 1000, "pingMs": 20}, {"tsMs": 6000, "pingMs": 60}, {"tsMs": "x"}]
+    f["stagger"] = [{"entity": 900, "mobCode": 2400001, "max": 840, "start": -2000, "end": 10_500,
+                     "result": "break", "hits": [{"t": 0, "actor": 1, "skill": 1, "value": 35},
+                                                 {"t": 10, "actor": 1, "skill": 1, "value": 5},
+                                                 {"t": 20, "actor": 2, "skill": 2, "value": 60},
+                                                 {"t": 30, "actor": 4711, "skill": 9, "value": 99}]},
+                    {"entity": 900, "max": 840, "start": 20_000, "end": 30_000, "result": "reset", "ended": "reset",
+                     "missing": 300, "hits": []}]
+    from nexproto import unpack
+    data = unpack(nexlog()).model_dump(mode="json")
+    data["fights"][0] = f
+    return pack(NexLog.model_validate(data))
+
+
+def test_kampf_details_heilung_erlitten_stagger_ping(client, as_user):
+    member = as_user(MEMBER)
+    run_id = upload(client, pair(client, member), kampf_mit_allem()).json()["id"]
+    d = member.get(f"/api/runs/{run_id}/fights/auto_1").json()
+    held, moon = d["players"]
+    assert (held["level"], held["gear_score"], held["combat_power"]) == (45, 2933, 212_238)
+    assert (moon["level"], moon["gear_score"], moon["combat_power"]) == (44, None, None)
+    assert (held["taken"], held["taken_hits"]) == (83_650, 20)
+    assert held["blocked"] == {"shield_block": 3, "perfect_block": 1, "parry": 2, "perfect_parry": 0,
+                               "iron_wall": 5}
+    assert (held["stagger"], moon["stagger"]) == (40, 60)
+    s = held["skills"][0]
+    assert (s["shield_block"], s["perfect_block"], s["iron_wall"], s["regeneration"]) == (20.0, 10.0, 50.0, 10.0)
+    assert (s["miss"], s["resist"], s["regen"], s["stagger"]) == (3, 1, 250, 40)
+    # Heilung: je Spieler mit Summe, HPS und Fähigkeiten, die größte zuerst; Fähigkeiten ohne Heilung fallen weg
+    heal = d["heal"]
+    assert [(h["name"], h["heal"], h["hps"]) for h in heal] == [("Moonlin", 40_000, 400), ("Testheld", 5000, 50)]
+    assert [(k["name"], k["heal"], k["hits"], k["crit"], k["share"]) for k in heal[0]["skills"]] == \
+        [("Heilendes Licht", 30_000, 6, 50.0, 75.0), ("Schild", 10_000, 4, 0.0, 25.0)]
+    assert (heal[0]["party_heal"], heal[1]["regen"]) == (4000, 1500)
+    assert [(w["start_ms"], w["end_ms"], w["max"], w["result"], w["missing"]) for w in d["stagger"]] == \
+        [(-2000, 10_500, 840, "break", 0), (20_000, 30_000, 840, "reset", 300)]
+    assert d["ping"] == {"avg": 40, "max": 60, "points": [[1000, 20], [6000, 60]]}
+    # ohne diese Daten: leer, nichts bricht
+    other = member.get(f"/api/runs/{run_id}/fights/auto_2").json()
+    assert other["heal"] == [] and other["stagger"] == [] and other["ping"] is None
+    assert other["players"][0]["taken"] == 0 and other["players"][0]["blocked"] is None
+
+
+def test_run_uebersicht_mit_heilung_und_erlittenem(client, as_user):
+    member = as_user(MEMBER)
+    run_id = upload(client, pair(client, member), kampf_mit_allem()).json()["id"]
+    body = member.get(f"/api/runs/{run_id}/overview").json()
+    assert [(h["player"], h["cls"], h["amount"]) for h in body["heal"]] == \
+        [("Moonlin", "cleric", 40_000), ("Testheld", "ranger", 5000)]
+    assert [(h["player"], h["amount"]) for h in body["taken"]] == [("Testheld", 83_650), ("Moonlin", 1000)]
+
+
 def test_run_uebersicht_mit_toden_und_faehigkeiten(client, as_user):
     member = as_user(MEMBER)
     run_id = upload(client, pair(client, member), nexlog()).json()["id"]
