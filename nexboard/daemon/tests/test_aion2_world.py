@@ -273,3 +273,76 @@ def test_markierung_nur_von_monstern(bench):
     for caster in (70, OWN, 9):  # Monster, ich, anderer Spieler
         bench.packet(0x3848, marker(caster))
     assert areas == [(1226350, 1.0, 2.0, 2.85)]
+
+
+# ---------------------------------------------------------------- Position beim Laufen schätzen
+class Uhr:
+    def __init__(self) -> None:
+        self.t = 1000.0
+
+    def __call__(self) -> float:
+        return self.t
+
+
+def welt_mit_uhr() -> tuple[World, Uhr]:
+    uhr = Uhr()
+    world = World()
+    world.clock = uhr
+    world.own_id = OWN
+    world._set((0.0, 0.0, 0.0))
+    return world, uhr
+
+
+def monster(world: World, entity: int, x_m: float, y_m: float, npc: int = 2100001) -> None:
+    from deckbar_daemon.core.packets.messages import NpcSeen
+    world._on_npc(NpcSeen(entity, npc, (x_m * 100, y_m * 100, 0.0)))
+
+
+def test_frische_genaue_position_bleibt():
+    world, uhr = welt_mit_uhr()
+    uhr.t += 1
+    monster(world, 1, 30, 0)
+    monster(world, 2, 30, 10)
+    assert world.estimate() == ((0.0, 0.0, 0.0), False)
+
+
+def test_beim_laufen_aus_den_auftauchenden_monstern_geschaetzt():
+    world, uhr = welt_mit_uhr()
+    uhr.t += 5  # genaue Position zu alt
+    monster(world, 1, 60, 10)
+    monster(world, 2, 60, -10)
+    (x, y, _), geschaetzt = world.estimate()
+    assert geschaetzt
+    assert math.isclose(x, 4500) and math.isclose(y, 0, abs_tol=1e-6)  # Mitte 60 m, 15 m zurück zur letzten
+
+
+def test_ein_monster_reicht_nicht_und_ferne_zaehlen_nicht():
+    world, uhr = welt_mit_uhr()
+    uhr.t += 5
+    monster(world, 1, 60, 0)
+    monster(world, 2, 900, 0)  # weiter als man in 5 s kommt
+    assert world.estimate() == ((0.0, 0.0, 0.0), False)
+
+
+def test_beschwoerungen_anderer_spieler_und_alte_ankuenfte_zaehlen_nicht():
+    world, uhr = welt_mit_uhr()
+    uhr.t += 1
+    monster(world, 1, 40, 0)  # vor der Schätzung, kommt aber vor den 8 s davor
+    uhr.t += 10
+    monster(world, 2, 40, 0)
+    monster(world, 3, 40, 5, npc=2920500)  # Geist eines Spielers
+    assert world.estimate()[1] is False
+
+
+def test_genaue_position_beendet_die_schaetzung():
+    world, uhr = welt_mit_uhr()
+    uhr.t += 5
+    monster(world, 1, 60, 10)
+    monster(world, 2, 60, -10)
+    world._set((7000.0, 0.0, 0.0))
+    assert world.estimate() == ((7000.0, 0.0, 0.0), False)
+
+
+def test_ohne_position_keine_schaetzung():
+    world = World()
+    assert world.estimate() == (None, False)

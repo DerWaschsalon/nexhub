@@ -11,6 +11,7 @@ from collections import deque
 from pathlib import Path
 
 from ..core.packets import PacketSource, Recorder, TcpdumpSource
+from ..core.packets.messages import Position
 from ..core.speech import Speech
 from . import minimap
 from .callouts import Callouts, short_texts
@@ -221,6 +222,8 @@ class RadarService:
         return {
             "position": world.position,
             "position_alter": world.position_age(),
+            # beim reinen Laufen aus den auftauchenden Monstern geschätzt (auf 20 bis 30 m), nur für die Karte
+            "schaetzung": self._estimate(),
             "kurs": world.heading,
             "cubes": [{"x": c.x, "y": c.y, "z": c.z, "alter": time.time() - c.since, "oeffner": c.opener}
                       for c in self.cubes.current()],
@@ -236,6 +239,10 @@ class RadarService:
             "punkte": len(self.spawn_points.points),  # ändert sich die Zahl, lädt die Karte die Punkte neu
             "einstellungen": self.settings.radar.model_dump(include=WIDGET_SETTINGS),
         }
+
+    def _estimate(self) -> Position | None:
+        position, estimated = self.world.estimate()
+        return position if estimated else None
 
     @staticmethod
     def _warning(w: Warning, now: float) -> dict:
