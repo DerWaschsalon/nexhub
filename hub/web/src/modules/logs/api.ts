@@ -44,6 +44,16 @@ export type FightSkill = {
 	avg: number;
 	multi_hits: number;
 	multi_damage: number;
+	/** Abwehr des Bosses in Prozent der Treffer */
+	shield_block: number;
+	perfect_block: number;
+	iron_wall: number;
+	regeneration: number;
+	/** Anzahl Fehlschläge und widerstandene Treffer, Regen als Betrag, Stagger-Punkte */
+	miss: number;
+	resist: number;
+	regen: number;
+	stagger: number;
 	/** aktive Spezialisierungen 1–5 */
 	specs: number[];
 	/** Zeitpunkte der Treffer in ms seit Kampfbeginn */
@@ -54,7 +64,34 @@ export type FightSkill = {
 export type BuffSegment = [number, number, number, number];
 export type Buff = { actor: number; by: number; id: number; up: number; segments: BuffSegment[] };
 
-export type FightPlayer = Player & { actor: number; skills: FightSkill[] };
+export type Blocked = { shield_block: number; perfect_block: number; parry: number; perfect_parry: number; iron_wall: number };
+
+export type FightPlayer = Player & {
+	actor: number;
+	skills: FightSkill[];
+	/** null, wenn der Meter es nicht kennt */
+	level: number | null;
+	gear_score: number | null;
+	combat_power: number | null;
+	taken: number;
+	taken_hits: number;
+	blocked: Blocked | null;
+	stagger: number;
+};
+
+export type HealSkill = { code: number | null; name: string; heal: number; hits: number; crit: number; share: number };
+export type HealPlayer = {
+	actor: number;
+	name: string;
+	cls: string | null;
+	heal: number;
+	hps: number;
+	party_heal: number;
+	regen: number;
+	skills: HealSkill[];
+};
+/** result: break, reset, death, despawn, fightEnd; missing: Rest der Leiste, wenn nicht gebrochen */
+export type StaggerBar = { start_ms: number; end_ms: number; max: number; result: string; missing: number };
 
 /** Eindeutiger Schlüssel eines Spielers: im Kampf die Actor-ID (zwei Spieler können gleich heißen,
  * z. B. nach einem Relog oder zwei gleich maskierte Namen), in der Run-Übersicht der Name. */
@@ -75,6 +112,9 @@ export type Fight = {
 		lead_ms: number | null }[];
 	target: number | null;
 	buffs: Buff[];
+	heal: HealPlayer[];
+	stagger: StaggerBar[];
+	ping: { avg: number; max: number; points: [number, number][] } | null;
 };
 
 // Charakterprofile (hub/api/nexhub_api/modules/logs/character_routes.py, Format aus aion2.py)

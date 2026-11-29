@@ -305,9 +305,17 @@ class RunSkill(BaseModel):
     hits: int
 
 
+class RunAmount(BaseModel):
+    player: str
+    cls: str | None
+    amount: int
+
+
 class RunOverview(BaseModel):
     deaths: list[RunDeath]
     skills: list[RunSkill]  # stärkste Fähigkeiten über alle Bosskämpfe, je Spieler und Fähigkeit
+    heal: list[RunAmount] = []  # Heilung je Spieler über alle Bosskämpfe, die meiste zuerst
+    taken: list[RunAmount] = []  # erlittener Schaden je Spieler über alle Bosskämpfe
 
 
 OVERVIEW_SKILLS = 10
@@ -319,6 +327,13 @@ async def run_overview(run_id: int, user: CurrentUser, db: DB, settings: Setting
     run, _ = await _get(db, run_id)
     deaths: list[RunDeath] = []
     skills: dict[tuple[str, str], RunSkill] = {}
+    heal: dict[str, RunAmount] = {}
+    taken: dict[str, RunAmount] = {}
+
+    def add(into: dict[str, RunAmount], player: str, cls: str | None, amount: int) -> None:
+        if amount:
+            into.setdefault(player, RunAmount(player=player, cls=cls, amount=0)).amount += amount
+
     for boss in run.summary.get("bosses", []):
         try:
             detail = await load_fight_detail(settings, run, boss["fight"])
@@ -328,7 +343,10 @@ async def run_overview(run_id: int, user: CurrentUser, db: DB, settings: Setting
         for d in detail.get("deaths") or []:
             deaths.append(RunDeath(fight=boss["fight"], boss=boss["name"], name=d["name"], cls=classes.get(d["name"]),
                                    t_ms=d["t_ms"], revived_ms=d.get("revived_ms"), skill=d.get("skill")))
+        for h in detail.get("heal") or []:
+            add(heal, h["name"], h.get("cls"), h["heal"])
         for p in detail["players"]:
+            add(taken, p["name"], p.get("cls"), p.get("taken") or 0)
             for sk in p.get("skills") or []:
                 key = (p["name"], sk["name"])
                 got = skills.get(key)
@@ -339,7 +357,11 @@ async def run_overview(run_id: int, user: CurrentUser, db: DB, settings: Setting
                     got.damage += sk["damage"]
                     got.hits += sk["hits"]
     top = sorted(skills.values(), key=lambda s: -s.damage)[:OVERVIEW_SKILLS]
-    return RunOverview(deaths=deaths, skills=top)
+    return RunOverview(deaths=deaths, skills=top, heal=_most(heal), taken=_most(taken))
+
+
+def _most(amounts: dict[str, RunAmount]) -> list[RunAmount]:
+    return sorted(amounts.values(), key=lambda a: -a.amount)
 
 
 class Shared(BaseModel):

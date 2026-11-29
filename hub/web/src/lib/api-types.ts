@@ -445,6 +445,12 @@ export type Rules = {
 	tier_good: number;
 };
 
+export type RunAmount = {
+	player: string;
+	cls: string | null;
+	amount: number;
+};
+
 export type RunDeath = {
 	fight: string;
 	boss: string;
@@ -504,6 +510,8 @@ export type RunOut = {
 export type RunOverview = {
 	deaths: RunDeath[];
 	skills: RunSkill[];
+	heal: RunAmount[];
+	taken: RunAmount[];
 };
 
 export type RunParses = {
