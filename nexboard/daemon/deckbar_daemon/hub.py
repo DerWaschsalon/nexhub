@@ -128,9 +128,11 @@ def drop_row(event: dict, at_ms: int) -> dict | None:
 
 class DropFeed:
     """Persönliche Drops des eigenen Mitschnitts für den NexLog. Eine Liste gibt es erst, wenn der laufende
-    Mitschnitt beim Start angesagt hat, dass er Drops liefert (`plugin_feed` `dropFeed`, `party`: auch die der
-    Gruppe). Bis dahin None (nicht mitgeschrieben): ein älteres Programm ohne Drops darf nicht als „nichts
-    gefallen“ zählen, das drückte die Raten. Ein neu gestarteter Mitschnitt (`hello`) muss neu ansagen."""
+    Mitschnitt beim Start angesagt hat, dass er die eigene Beute liefert (`plugin_feed` `dropFeed` mit `own`,
+    `party`: auch die der Gruppe). Bis dahin None (nicht mitgeschrieben): ein älteres Programm darf nicht als
+    „nichts gefallen“ zählen, das drückte die Raten. Das gilt auch für Programme, die `dropFeed` ohne `own`
+    ansagen: sie lasen eigene Beute nur aus Drops im Blick, die es in Dungeons nicht gibt, und meldeten deshalb
+    immer eine leere Liste. Ein neu gestarteter Mitschnitt (`hello`) muss neu ansagen."""
 
     def __init__(self) -> None:
         self.rows = FeedBuffer("drop", drop_row)
@@ -141,7 +143,8 @@ class DropFeed:
         if kind == "hello":
             self.party = None
         elif kind == "plugin_feed" and payload.get("event") == "dropFeed":
-            self.party = bool((payload.get("data") or {}).get("party"))
+            data = payload.get("data") or {}
+            self.party = bool(data.get("party")) if data.get("own") else None
         await self.rows.on_capture(kind, payload)
 
     def between(self, start_ms: int, end_ms: int) -> list[dict] | None:

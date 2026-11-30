@@ -324,7 +324,7 @@ async def test_drops_erst_nach_ansage_des_mitschnitts(tmp_path):
     await capture_says(feed, "plugin_feed", {"event": "drop", "data": DROP, "at": 1_000})
     assert hub.drops(0, 10_000) is None  # altes Programm ohne Drops: nicht „nichts gefallen“
     assert feed.party is None
-    await capture_says(feed, "plugin_feed", {"event": "dropFeed", "data": {"party": True}, "at": 2_000})
+    await capture_says(feed, "plugin_feed", {"event": "dropFeed", "data": {"party": True, "own": True}, "at": 2_000})
     assert feed.party is True
     rows = hub.drops(0, 10_000)
     assert [r["item_id"] for r in rows] == [100]
@@ -334,20 +334,28 @@ async def test_drops_erst_nach_ansage_des_mitschnitts(tmp_path):
 async def test_drops_ohne_gruppe_bei_ansage_ohne_patch():
     feed = DropFeed()
     await capture_says(feed, "hello")
-    await capture_says(feed, "plugin_feed", {"event": "dropFeed", "data": {"party": False}, "at": 1})
+    await capture_says(feed, "plugin_feed", {"event": "dropFeed", "data": {"party": False, "own": True}, "at": 1})
     assert feed.party is False
     assert feed.between(0, 10) == []
+
+
+async def test_ansage_ohne_eigene_beute_gilt_als_nicht_mitgeschrieben():
+    # deckbar-capture vor dem 30.11.2026: sagte Drops an, lieferte in Dungeons aber nie welche
+    feed = DropFeed()
+    await capture_says(feed, "hello")
+    await capture_says(feed, "plugin_feed", {"event": "dropFeed", "data": {"party": True}, "at": 1})
+    assert feed.between(0, 10) is None
 
 
 async def test_neu_gestarteter_mitschnitt_muss_neu_ansagen():
     feed = DropFeed()
     await capture_says(feed, "hello")
-    await capture_says(feed, "plugin_feed", {"event": "dropFeed", "data": {"party": True}, "at": 1})
+    await capture_says(feed, "plugin_feed", {"event": "dropFeed", "data": {"party": True, "own": True}, "at": 1})
     await capture_says(feed, "plugin_feed", {"event": "drop", "data": DROP, "at": 1_000})
     assert len(feed.between(0, 10_000)) == 1
     await capture_says(feed, "hello")  # Mitschnitt neu gestartet, vielleicht ein altes Programm
     assert feed.between(0, 10_000) is None
-    await capture_says(feed, "plugin_feed", {"event": "dropFeed", "data": {"party": True}, "at": 2})
+    await capture_says(feed, "plugin_feed", {"event": "dropFeed", "data": {"party": True, "own": True}, "at": 2})
     assert len(feed.between(0, 10_000)) == 1
 
 
