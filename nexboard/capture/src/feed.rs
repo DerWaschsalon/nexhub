@@ -5,14 +5,15 @@
 //!   stdout  {"type":"plugin_character","data":…}         bei jeder Änderung
 //!           {"type":"plugin_feed","event":"bossMap"|"abyss"|"deathRecap"|"lootRoll"|"blackMarket"|"kda"|"loot"|"drop",
 //!            "data":…,"at":ms}
-//!           {"type":"plugin_feed","event":"dropFeed","data":{"party":bool},"at":ms}   einmal beim Start:
-//!            dieser Mitschnitt liefert Drops (party: auch die der Gruppe, nur mit Feature drop-owner)
+//!           {"type":"plugin_feed","event":"dropFeed","data":{"party":bool,"own":true},"at":ms}   einmal beim
+//!            Start: dieser Mitschnitt liefert Drops (own: die eigene Beute aus dem Inventar, party: auch die
+//!            der Gruppe, nur mit Feature drop-owner)
 
 use std::sync::Arc;
 
 use a2tools_dps_meter_lib::capture::abyss_artifacts::ArtifactState;
 use a2tools_dps_meter_lib::capture::boss_map::BossMap;
-use a2tools_dps_meter_lib::capture::loot::{DropSeen, LootEvent, Owner};
+use a2tools_dps_meter_lib::capture::loot::{DropSeen, ItemGained, LootEvent, Owner};
 use a2tools_dps_meter_lib::combat::data_storage::DataStorage;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -88,6 +89,8 @@ struct Feed {
     market_seq: u64,
     kda_seq: u64,
     loot_seq: u64,
+    /// Monster des letzten Kills der Gruppe: ihm gehört, was danach ins Inventar kommt
+    last_kill: Option<i32>,
 }
 
 impl Feed {
@@ -130,26 +133,39 @@ impl Feed {
         if let Some((next, events)) = storage.loot_since(self.loot_seq) {
             self.loot_seq = next;
             let profile = storage.local_profile();
-            for (event, at, data) in loot_messages(&events, profile.name.as_deref()) {
+            for (event, at, data) in loot_messages(&events, profile.name.as_deref(), &mut self.last_kill) {
                 out.send(&Message::PluginFeed { event, at, data: &data });
             }
         }
     }
 }
 
-/// Je Beute-Ereignis: `loot` unverändert wie im Meter (Plugins mit `events:loot`), bei Drops dazu
-/// je eigenem oder Gruppen-Drop ein `drop` für die Beuteliste im Hub.
-fn loot_messages(events: &[LootEvent], you: Option<&str>) -> Vec<(&'static str, i64, Value)> {
+/// Je Beute-Ereignis: `loot` unverändert wie im Meter (Plugins mit `events:loot`), dazu je Gegenstand
+/// für die Beuteliste im Hub ein `drop`: die eigenen aus dem Inventar, die der Gruppe aus den Drops.
+fn loot_messages(
+    events: &[LootEvent],
+    you: Option<&str>,
+    last_kill: &mut Option<i32>,
+) -> Vec<(&'static str, i64, Value)> {
     let mut out = Vec::new();
     for event in events {
         out.push(("loot", event.at(), serde_json::to_value(event).unwrap_or_default()));
-        if let LootEvent::Drops { at, drops, at_place } = event {
-            for d in drops {
-                if let Some(data) = drop_event(&Seen::from(d), *at, at_place.dungeon, you) {
-                    out.push(("drop", *at, data));
+        let found: Vec<Value> = match event {
+            LootEvent::Kill { mob, by_you, by_party, .. } => {
+                if *by_you || *by_party {
+                    *last_kill = Some(*mob);
                 }
+                continue;
             }
-        }
+            LootEvent::Items { at, items, at_place } => {
+                items.iter().filter_map(|i| gained_event(i, *at, at_place.dungeon, *last_kill, you)).collect()
+            }
+            LootEvent::Drops { at, drops, at_place } => {
+                drops.iter().filter_map(|d| drop_event(&Seen::from(d), *at, at_place.dungeon)).collect()
+            }
+            _ => continue,
+        };
+        out.extend(found.into_iter().map(|data| ("drop", event.at(), data)));
     }
     out
 }
@@ -158,9 +174,11 @@ fn loot_messages(events: &[LootEvent], you: Option<&str>) -> Vec<(&'static str, 
 /// A2Tools-Patch (Feature drop-owner, build.sh); ohne ihn nur die eigenen.
 const PARTY_DROPS: bool = cfg!(feature = "drop-owner");
 
-/// Ansage beim Start: der Daemon meldet Drops erst als mitgeschrieben, wenn sie kam.
+/// Ansage beim Start: der Daemon meldet Drops erst als mitgeschrieben, wenn sie kam. `own`: die eigene
+/// Beute kommt aus dem Inventar. Ältere Programme sagten das nicht; sie lasen eigene Drops nur aus `1E 56`,
+/// und das liefert in Dungeons keine Boss-Beute (sie kommt direkt ins Inventar), also immer eine leere Liste.
 fn drop_feed() -> Value {
-    json!({ "party": PARTY_DROPS })
+    json!({ "party": PARTY_DROPS, "own": true })
 }
 
 /// Was `drop_event` von einem `DropSeen` braucht; ohne Patch hat er keinen Besitzernamen.
@@ -182,16 +200,25 @@ impl<'a> From<&'a DropSeen> for Seen<'a> {
     }
 }
 
-/// Ein gesehener Drop für die Beuteliste: nur eigene und Gruppen-Drops mit bekannter Quelle
-/// und bekanntem Besitzernamen (der eigene kommt aus dem Profil, ohne Patch fehlen die der Gruppe).
-fn drop_event(d: &Seen, at: i64, dungeon: i32, you: Option<&str>) -> Option<Value> {
-    let owner = match d.owner {
-        Owner::Other => return None,
-        Owner::You => d.name.or(you)?,
-        Owner::Party => d.name?,
-    };
-    let mob = d.mob?;
-    Some(json!({ "tMs": at, "dungeon": dungeon, "mob": mob, "itemId": d.item, "count": d.count, "owner": owner }))
+/// Ein gesehener Drop für die Beuteliste: nur Gruppen-Drops mit bekannter Quelle und bekanntem
+/// Besitzernamen (ohne Patch fehlt der Name). Eigene zählen aus dem Inventar (`gained_event`), sonst doppelt.
+fn drop_event(d: &Seen, at: i64, dungeon: i32) -> Option<Value> {
+    if d.owner != Owner::Party {
+        return None;
+    }
+    Some(drop_json(at, dungeon, d.mob?, d.item, d.count.into(), d.name?))
+}
+
+/// Ein Gegenstand, der ins eigene Inventar kam, für die Beuteliste: dem Monster des letzten Kills der
+/// Gruppe zugeschrieben. Ob das ein Boss war und die Zeit passt, entscheidet der Hub; Beute nach Trash
+/// fällt dort weg. Ohne bekannten Zuwachs (ein Stapel zum ersten Mal gesehen) oder ohne Namen: nichts.
+fn gained_event(item: &ItemGained, at: i64, dungeon: i32, mob: Option<i32>, you: Option<&str>) -> Option<Value> {
+    let count = item.gained.filter(|&n| n > 0)?;
+    Some(drop_json(at, dungeon, mob?, item.item, count, you?))
+}
+
+fn drop_json(at: i64, dungeon: i32, mob: i32, item: u32, count: u64, owner: &str) -> Value {
+    json!({ "tMs": at, "dungeon": dungeon, "mob": mob, "itemId": item, "count": count, "owner": owner })
 }
 
 fn send_each<T: Serialize>(out: &Out, event: &str, items: &[T], at: impl Fn(&T) -> i64) {
@@ -229,34 +256,37 @@ mod tests {
     }
 
     #[test]
-    fn drop_event_nimmt_nur_eigene_und_gruppe() {
-        assert!(drop_event(&seen(Owner::Other, Some("X"), Some(5)), 1000, 7, Some("Ich")).is_none());
-        let v = drop_event(&seen(Owner::Party, Some("Morgan"), Some(5)), 1000, 7, Some("Ich")).unwrap();
-        assert_eq!(v["owner"], "Morgan");
-        assert_eq!(v["tMs"], 1000);
-        assert_eq!(v["dungeon"], 7);
-        assert_eq!(v["mob"], 5);
-        assert_eq!(v["itemId"], 100);
-        assert_eq!(v["count"], 2);
+    fn drop_event_nimmt_nur_die_gruppe() {
+        // eigene Drops zählen aus dem Inventar, fremde nie
+        assert!(drop_event(&seen(Owner::Other, Some("X"), Some(5)), 1000, 7).is_none());
+        assert!(drop_event(&seen(Owner::You, Some("Ich"), Some(5)), 1000, 7).is_none());
+        let v = drop_event(&seen(Owner::Party, Some("Morgan"), Some(5)), 1000, 7).unwrap();
+        assert_eq!(v, json!({ "tMs": 1000, "dungeon": 7, "mob": 5, "itemId": 100, "count": 2, "owner": "Morgan" }));
     }
 
     #[test]
-    fn drop_event_eigener_name_aus_dem_profil() {
-        let d = seen(Owner::You, None, Some(5));
-        assert_eq!(drop_event(&d, 1, 0, Some("Navonex")).unwrap()["owner"], "Navonex");
-        assert!(drop_event(&d, 1, 0, None).is_none());
+    fn drop_event_ohne_quelle_oder_namen_faellt_weg() {
+        assert!(drop_event(&seen(Owner::Party, Some("Morgan"), None), 1, 0).is_none());
+        // so sieht es ohne Patch aus: kein Name, Gruppen-Drops fallen weg
+        assert!(drop_event(&seen(Owner::Party, None, Some(5)), 1, 0).is_none());
+    }
+
+    fn gained(item: u32, gained: Option<u64>) -> ItemGained {
+        use a2tools_dps_meter_lib::capture::loot::Change;
+        ItemGained { item, total: 9, change: Change::Changed, gained }
     }
 
     #[test]
-    fn drop_event_ohne_quelle_faellt_weg() {
-        assert!(drop_event(&seen(Owner::You, None, None), 1, 0, Some("Navonex")).is_none());
-    }
-
-    #[test]
-    fn ohne_besitzernamen_nur_eigene_drops() {
-        // so sieht es ohne Patch aus: kein Name, Gruppen-Drops fallen weg, eigene bekommen den Profilnamen
-        assert!(drop_event(&seen(Owner::Party, None, Some(5)), 1, 0, Some("Navonex")).is_none());
-        assert_eq!(drop_event(&seen(Owner::You, None, Some(5)), 1, 0, Some("Navonex")).unwrap()["owner"], "Navonex");
+    fn inventar_zugang_gehoert_dem_letzten_kill() {
+        let v = gained_event(&gained(110460038, Some(1)), 50, 7, Some(5), Some("Navonex")).unwrap();
+        assert_eq!(
+            v,
+            json!({ "tMs": 50, "dungeon": 7, "mob": 5, "itemId": 110460038, "count": 1, "owner": "Navonex" })
+        );
+        assert!(gained_event(&gained(1, Some(0)), 50, 7, Some(5), Some("Navonex")).is_none()); // verbraucht
+        assert!(gained_event(&gained(1, None), 50, 7, Some(5), Some("Navonex")).is_none()); // Zuwachs unbekannt
+        assert!(gained_event(&gained(1, Some(1)), 50, 7, None, Some("Navonex")).is_none()); // noch kein Kill
+        assert!(gained_event(&gained(1, Some(1)), 50, 7, Some(5), None).is_none()); // eigener Name unbekannt
     }
 
     fn dropped(owner: Owner) -> DropSeen {
@@ -272,26 +302,35 @@ mod tests {
     }
 
     #[test]
-    fn jedes_beute_ereignis_geht_als_loot_an_die_plugins() {
+    fn run_mit_beute_wie_im_dungeon() {
+        // Ablauf wie in den Mitschnitten vom 27./28.11.: Boss stirbt, die Beute kommt Sekunden später
+        // als Inventar-Zugang; der eigene Drop aus `1E 56` zählt nicht noch einmal
         use a2tools_dps_meter_lib::capture::loot::Whereabouts;
         let at_place = Whereabouts { map: 3, dungeon: 7, ..Default::default() };
         let events = [
+            LootEvent::Kill { at: 5, entity: 3, mob: 9, by_you: false, by_party: false, at_place }, // Fremde
             LootEvent::Kill { at: 10, entity: 4, mob: 5, by_you: true, by_party: false, at_place },
             LootEvent::Drops { at: 11, drops: vec![dropped(Owner::You), dropped(Owner::Other)], at_place },
+            LootEvent::Kill { at: 12, entity: 6, mob: 9, by_you: false, by_party: false, at_place },
+            LootEvent::Items { at: 40, items: vec![gained(110460038, Some(1)), gained(2, Some(0))], at_place },
         ];
-        let msgs = loot_messages(&events, Some("Navonex"));
+        let mut last_kill = None;
+        let msgs = loot_messages(&events, Some("Navonex"), &mut last_kill);
         let kinds: Vec<_> = msgs.iter().map(|(e, at, _)| (*e, *at)).collect();
-        assert_eq!(kinds, [("loot", 10), ("loot", 11), ("drop", 11)]);
-        assert_eq!(msgs[0].2["kind"], "kill");
-        assert_eq!(msgs[0].2["byYou"], true);
-        assert_eq!(msgs[0].2["atPlace"]["dungeon"], 7);
-        assert_eq!(msgs[1].2["drops"].as_array().unwrap().len(), 2);
-        assert_eq!(msgs[2].2["owner"], "Navonex");
+        assert_eq!(kinds, [("loot", 5), ("loot", 10), ("loot", 11), ("loot", 12), ("loot", 40), ("drop", 40)]);
+        assert_eq!(msgs[1].2["kind"], "kill");
+        assert_eq!(msgs[1].2["atPlace"]["dungeon"], 7);
+        assert_eq!(msgs[2].2["drops"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            msgs[5].2,
+            json!({ "tMs": 40, "dungeon": 7, "mob": 5, "itemId": 110460038, "count": 1, "owner": "Navonex" })
+        );
+        assert_eq!(last_kill, Some(5)); // bleibt für den nächsten Abruf
     }
 
     #[test]
-    fn ansage_nennt_gruppen_drops_nur_mit_patch() {
-        assert_eq!(drop_feed(), json!({ "party": cfg!(feature = "drop-owner") }));
+    fn ansage_nennt_eigene_beute_und_gruppen_drops_nur_mit_patch() {
+        assert_eq!(drop_feed(), json!({ "party": cfg!(feature = "drop-owner"), "own": true }));
     }
 
     #[cfg(feature = "drop-owner")]
@@ -305,7 +344,7 @@ mod tests {
             owner: Owner::Party,
             owner_name: Some("Morgan".into()),
         };
-        assert_eq!(drop_event(&Seen::from(&d), 1, 0, Some("Ich")).unwrap()["owner"], "Morgan");
+        assert_eq!(drop_event(&Seen::from(&d), 1, 0).unwrap()["owner"], "Morgan");
     }
 
     #[cfg(not(feature = "drop-owner"))]

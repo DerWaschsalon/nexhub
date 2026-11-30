@@ -422,11 +422,15 @@ systemctl --user restart deckbar   # sonst gehen sie beim nächsten Run oder sp�
 ```
 
 Nur die `.nexlog.gz` liegen in `abgelehnt/`, der Bericht (`.report.json`) ist im Postausgang geblieben.
-Die Drops der Gruppe brauchen einen kleinen Patch am A2Tools-Kern (`capture/patches/a2tools-drop-owner.patch`,
-er liefert die Besitzernamen). Passt er nach einem A2Tools-Update nicht mehr, baut `capture/build.sh` ohne
+Die eigene Beute liest der Mitschnitt aus dem Inventar: Boss-Beute fällt in AION 2 nicht sichtbar, sie kommt
+direkt ins Inventar, meist 20 bis 40 Sekunden nach dem Kill. Jeder Zugang gilt als Drop des zuletzt von der Gruppe
+getöteten Monsters; der Hub zählt ihn nur, wenn das ein Boss war und die Zeit passt. Die Drops der Gruppe
+brauchen einen kleinen Patch am A2Tools-Kern (`capture/patches/a2tools-drop-owner.patch`, er liefert die
+Besitzernamen). Passt er nach einem A2Tools-Update nicht mehr, baut `capture/build.sh` ohne
 ihn weiter und warnt. Der Mitschnitt meldet dann nur die eigenen Drops, bis der Patch angepasst ist. Drops
 gelten erst als mitgeschrieben, wenn der laufende Mitschnitt beim Start angesagt hat, dass er sie liefert;
-ein älteres `deckbar-capture` ohne Drops meldet „nicht mitgeschrieben“ statt „nichts gefallen“.
+ein älteres `deckbar-capture` (vor dem 30.11.2026 auch eines mit Drops, das die Inventar-Beute noch nicht
+kannte) meldet „nicht mitgeschrieben“ statt „nichts gefallen“.
 
 ## Updates
 

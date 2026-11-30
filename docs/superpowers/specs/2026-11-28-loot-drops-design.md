@@ -55,6 +55,13 @@ Navonex hat A gewählt.
   `.../game/item/grade` die Stufen (Common, Rare, Legend, Unique, Epic; Anzeigenamen Common bis Heroic). Sprachen über
   `locale` (de-DE, en-US).
 
+**Nachtrag 30.11.2026:** In Dungeons trägt `1E 56` keine Boss-Beute. Replays von rund 180 Dungeon-Mitschnitten
+(02. bis 30.11.) zeigten dort fast nur Besitzer-Art 1 aus Quellen, die keine Monster sind, und kein einziges
+Würfel-Paket. Die Boss-Beute kommt als Inventar-Zugang (`LootEvent::Items`) 20 bis 40 s nach dem Kill. Seitdem
+liest der Mitschnitt die eigene Beute aus dem Inventar und schreibt sie dem letzten Kill der Gruppe zu (eine
+Zuordnung nach Zeit, gegen Trash abgesichert über den Monster-Abgleich im Hub); aus `1E 56` kommen nur noch die
+Drops der Gruppe. `dropFeed` sagt das mit `own` an, ohne `own` gelten Drops als nicht mitgeschrieben.
+
 ## Aufbau
 
 ### 1. A2Tools: Besitzername im Drop
