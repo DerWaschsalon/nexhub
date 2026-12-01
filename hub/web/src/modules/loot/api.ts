@@ -19,8 +19,8 @@ export type { CharacterInventory, InventoryItem } from '#lib/api-types.ts';
 /** Stufen für die Filter-Chips, von niedrig nach hoch */
 export const GRADE_ORDER = RANK;
 
-/** Gebunden: die Gegenstandsdaten hängen „(Bound)“ an den Namen; nicht handelbar, also ohne Marktwert */
-export const bound = (i: InventoryItem): boolean => /\(Bound\)\s*$/.test(i.name ?? '');
+/** Marktwert einer Zeile (Anzahl × günstigstes Angebot); null: gebunden oder ohne Preis */
+export const value = (i: InventoryItem): number | null => (i.tradable && i.unit_price != null ? i.count * i.unit_price : null);
 
 /** Läuft in den nächsten 7 Tagen ab */
 export const expiringSoon = (i: InventoryItem, now: number): boolean =>

@@ -141,6 +141,9 @@ export type CharacterInventory = {
 	server_id: number | null;
 	updated_at: string;
 	items: InventoryItem[];
+	market_server: string | null;
+	prices_at: string | null;
+	price_source: string;
 };
 
 export type CharacterOut = {
@@ -300,6 +303,8 @@ export type InventoryItem = {
 	icon: string | null;
 	grade: string | null;
 	category: string | null;
+	tradable: boolean;
+	unit_price: number | null;
 };
 
 export type Item = {

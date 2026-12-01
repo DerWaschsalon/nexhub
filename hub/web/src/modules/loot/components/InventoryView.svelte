@@ -1,13 +1,14 @@
 <!-- Beute, Reiter „Inventar“: Tasche und persönliches Lager der eigenen Charaktere, wie das NexBoard sie
      zuletzt gemeldet hat (GET /api/inventory, hub/api/nexhub_api/modules/loot/inventory.py). Kennzahlen,
-     Hinweis auf bald ablaufende Gegenstände, Filter nach Ort, Name und Seltenheit, Liste nach Kategorie.
-     Der Marktwert folgt, sobald es eine Preisquelle gibt; gebundene Gegenstände („(Bound)“) sind nicht
-     handelbar. -->
+     Hinweis auf bald ablaufende Gegenstände, Filter nach Ort, Name und Seltenheit, Liste nach Kategorie oder
+     nach Marktwert. Marktwert: günstigstes Angebot je Stück auf dem Server des Charakters, vom Hub stündlich
+     bei aion2.exchange abgefragt (hub/api/nexhub_api/modules/loot/market.py); gebundene Gegenstände zählen
+     nicht mit. -->
 <script lang="ts">
-	import { formatMs, formatNumber } from '#lib/format.ts';
+	import { formatCompact, formatMs, formatNumber } from '#lib/format.ts';
 	import { t } from '#lib/i18n.svelte.ts';
 	import { gradeColor } from '#modules/logs/grades.ts';
-	import { GRADE_ORDER, bound, expiringSoon, type CharacterInventory, type InventoryItem } from '../api.ts';
+	import { GRADE_ORDER, expiringSoon, value, type CharacterInventory, type InventoryItem } from '../api.ts';
 	import ItemCell from './ItemCell.svelte';
 
 	let {
@@ -22,11 +23,14 @@
 	let place = $state<'alle' | 'bag' | 'warehouse'>('alle');
 	let query = $state('');
 	let grades = $state<string[]>([]);
+	let sort = $state<'kategorie' | 'wert'>('kategorie');
 
 	const items = $derived(inv?.items ?? []);
 	const count = (p: string) => items.filter((i) => i.place === p).length;
 	const soon = $derived(items.filter((i) => expiringSoon(i, now)).sort((a, b) => a.expires_ms! - b.expires_ms!));
 	const present = $derived(GRADE_ORDER.filter((g) => items.some((i) => i.grade === g)));
+	const priced = $derived(items.filter((i) => value(i) != null));
+	const total = $derived(priced.reduce((s, i) => s + value(i)!, 0));
 
 	const shown = $derived(
 		items.filter(
@@ -36,7 +40,9 @@
 				(!query.trim() || (i.name ?? String(i.item_id)).toLowerCase().includes(query.trim().toLowerCase()))
 		)
 	);
+	const byValue = $derived([...shown].sort((a, b) => (value(b) ?? -1) - (value(a) ?? -1)));
 	const groups = $derived.by(() => {
+		if (sort === 'wert') return [['', byValue] as [string, InventoryItem[]]];
 		const by = new Map<string, InventoryItem[]>();
 		for (const i of shown) {
 			const k = i.category ?? '';
@@ -80,7 +86,15 @@
 		<div class="glass kpi">
 			<span class="dim">{t('inv.expiring')}</span><b class:warn={soon.length > 0}>{formatNumber(soon.length)}</b><small>{t('inv.within7')}</small>
 		</div>
-		<div class="glass kpi"><span class="dim">{t('inv.value')}</span><b class="faint">–</b><small>{t('inv.later')}</small></div>
+		<div class="glass kpi">
+			<span class="dim">{t('inv.value')}</span>
+			{#if priced.length}
+				<b class="money" title={formatNumber(total)}>{formatCompact(total)}</b>
+				<small>{t('inv.valueHint', { n: priced.length })}</small>
+			{:else}
+				<b class="faint">–</b><small>{inv.prices_at ? t('inv.noPrices') : t('inv.pricesSoon')}</small>
+			{/if}
+		</div>
 	</section>
 
 	{#if soon.length}
@@ -107,13 +121,20 @@
 				</button>
 			{/each}
 		</div>
+		<label class="sort">
+			{t('inv.sort')}
+			<select class="input" bind:value={sort}>
+				<option value="kategorie">{t('inv.sortCategory')}</option>
+				<option value="wert">{t('inv.sortValue')}</option>
+			</select>
+		</label>
 	</div>
 
 	{#if !shown.length}
 		<p class="dim">{t('loot.noRows')}</p>
 	{:else}
 		{#each groups as [cat, list] (cat)}
-			<h3 class="cat">{cat || t('inv.otherCat')} <span class="faint">{list.length}</span></h3>
+			{#if sort === 'kategorie'}<h3 class="cat">{cat || t('inv.otherCat')} <span class="faint">{list.length}</span></h3>{/if}
 			<div class="table-wrap">
 				<table class="table">
 					<thead>
@@ -134,13 +155,27 @@
 								<td class:warn={expiringSoon(i, now)} class:dim={!expiringSoon(i, now)}>
 									{i.expires_ms ? formatMs(i.expires_ms) : '–'}
 								</td>
-								<td class="right faint">{bound(i) ? t('inv.bound') : '–'}</td>
+								{#if !i.tradable}
+									<td class="right faint">{t('inv.bound')}</td>
+								{:else if i.unit_price == null}
+									<td class="right faint">{inv.prices_at ? t('inv.noOffer') : '–'}</td>
+								{:else}
+									<td class="right num worth">
+										{formatNumber(value(i)!)}<small>{t('inv.each', { n: formatNumber(i.unit_price) })}</small>
+									</td>
+								{/if}
 							</tr>
 						{/each}
 					</tbody>
 				</table>
 			</div>
 		{/each}
+	{/if}
+	{#if inv.prices_at}
+		<p class="source">
+			{t('inv.source', { server: inv.market_server ?? '–', at: formatMs(new Date(inv.prices_at).getTime()) })}
+			<a href={inv.price_source} target="_blank" rel="noopener">aion2.exchange</a>
+		</p>
 	{/if}
 {/if}
 
@@ -247,6 +282,36 @@
 	.grade.on {
 		border-color: var(--grade);
 		background: color-mix(in srgb, var(--grade) 18%, transparent);
+	}
+	.money {
+		color: var(--game-gold, #d9b44a);
+	}
+	.sort {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		font-size: 14px;
+		color: var(--dim);
+	}
+	.sort .input {
+		width: auto;
+	}
+	.worth {
+		font-weight: 600;
+	}
+	.worth small {
+		display: block;
+		font-size: 11px;
+		font-weight: 400;
+		color: var(--faint);
+	}
+	.source {
+		margin-top: 14px;
+		font-size: 12px;
+		color: var(--faint);
+	}
+	.source a {
+		color: inherit;
 	}
 	.cat {
 		margin: 18px 0 8px;
