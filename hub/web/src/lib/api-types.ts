@@ -136,6 +136,13 @@ export type CharacterDetail = {
 	error: string | null;
 };
 
+export type CharacterInventory = {
+	name: string;
+	server_id: number | null;
+	updated_at: string;
+	items: InventoryItem[];
+};
+
 export type CharacterOut = {
 	id: number;
 	name: string;
@@ -276,6 +283,23 @@ export type Info = {
 	login: boolean;
 	operator: Operator | null;
 	hoster: string | null;
+};
+
+export type InventoryIn = {
+	name: string;
+	server_id?: number | null;
+	stacks: StackIn[];
+};
+
+export type InventoryItem = {
+	item_id: number;
+	count: number;
+	place: "bag" | "warehouse";
+	expires_ms: number | null;
+	name: string | null;
+	icon: string | null;
+	grade: string | null;
+	category: string | null;
 };
 
 export type Item = {
@@ -582,6 +606,13 @@ export type Side = {
 	cls: string | null;
 	class_name: string | null;
 	data: Record<string, unknown> | null;
+};
+
+export type StackIn = {
+	item_id: number;
+	count: number;
+	place: "bag" | "warehouse";
+	expires_ms: number | null;
 };
 
 export type Stats = {
