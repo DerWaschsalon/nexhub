@@ -8,11 +8,15 @@
 //!           {"type":"plugin_feed","event":"dropFeed","data":{"party":bool,"own":true},"at":ms}   einmal beim
 //!            Start: dieser Mitschnitt liefert Drops (own: die eigene Beute aus dem Inventar, party: auch die
 //!            der Gruppe, nur mit Feature drop-owner)
+//!           {"type":"plugin_feed","event":"inventory","data":{"name","serverId","stacks":[…]},"at":ms}
+//!            Tasche und persönliches Lager des eigenen Charakters, ganz, bei jeder Änderung (erst nach der
+//!            Liste beim Einloggen; für den NexHub)
 
 use std::sync::Arc;
 
 use a2tools_dps_meter_lib::capture::abyss_artifacts::ArtifactState;
 use a2tools_dps_meter_lib::capture::boss_map::BossMap;
+use a2tools_dps_meter_lib::capture::inventory::{Stack, WAREHOUSE};
 use a2tools_dps_meter_lib::capture::loot::{DropSeen, ItemGained, LootEvent, Owner};
 use a2tools_dps_meter_lib::combat::data_storage::DataStorage;
 use serde::Serialize;
@@ -45,6 +49,32 @@ fn character(storage: &DataStorage) -> Value {
         "abyssPoints": list.abyss_points.filter(|_| theirs).map(|(p, l)| [p, l]),
         "contentTimes": Some(list.times).filter(|t| theirs && !t.is_empty()),
     })
+}
+
+/// Tasche und persönliches Lager des eigenen Charakters, sobald die Liste beim Einloggen kam. Nur wenn die
+/// Liste dem gespielten Charakter gehört (wie in `character`), sonst nichts.
+fn inventory(storage: &DataStorage) -> Option<Value> {
+    let p = storage.local_profile();
+    let list = storage.entry_list();
+    let name = p.name.as_deref()?.trim();
+    if list.owner.as_deref().map(str::trim) != Some(name) {
+        return None;
+    }
+    let stacks = list.inventory?;
+    Some(json!({ "name": name, "serverId": p.server_id, "stacks": stacks_json(&stacks) }))
+}
+
+/// Je Stapel Gegenstand, Anzahl, Ort (`bag`, `warehouse`) und Ende (unix ms, nur bei Gegenständen, die
+/// ablaufen); aufgebrauchte Stapel (Anzahl 0) fallen weg.
+fn stacks_json(stacks: &[Stack]) -> Vec<Value> {
+    stacks
+        .iter()
+        .filter(|s| s.count > 0)
+        .map(|s| {
+            let place = if s.place == WAREHOUSE { "warehouse" } else { "bag" };
+            json!({ "item": s.item, "count": s.count, "place": place, "expires": s.expires })
+        })
+        .collect()
 }
 
 fn abyss_event(state: &ArtifactState, seen_ms: i64) -> Value {
@@ -82,6 +112,7 @@ fn boss_map_event(map: &BossMap) -> Value {
 #[derive(Default)]
 struct Feed {
     told: Option<Value>,
+    inventory_told: Option<Value>,
     map_seq: u64,
     abyss_seq: u64,
     recap_seq: u64,
@@ -99,6 +130,10 @@ impl Feed {
         if self.told.as_ref() != Some(&now) {
             out.send(&Message::PluginCharacter { data: &now });
             self.told = Some(now);
+        }
+        if let Some(items) = inventory(storage).filter(|i| self.inventory_told.as_ref() != Some(i)) {
+            out.send(&Message::PluginFeed { event: "inventory", at: now_ms(), data: &items });
+            self.inventory_told = Some(items);
         }
         let feed = |event: &str, at: i64, data: Value| out.send(&Message::PluginFeed { event, at, data: &data });
         if let Some((next, maps)) = storage.boss_maps_since(self.map_seq) {
@@ -250,6 +285,23 @@ pub async fn watch(storage: Arc<DataStorage>, out: Out) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inventar_mit_ort_und_ohne_leere_stapel() {
+        let stack = |item, count, place, expires| Stack { instance: item, item, count, place, expires };
+        let rows = stacks_json(&[
+            stack(503700031, 173, 0x01, Some(1_797_379_200_000)),
+            stack(100000001, 2, WAREHOUSE, None),
+            stack(100000002, 0, 0x01, None),
+        ]);
+        assert_eq!(
+            rows,
+            vec![
+                json!({ "item": 503700031, "count": 173, "place": "bag", "expires": 1_797_379_200_000i64 }),
+                json!({ "item": 100000001, "count": 2, "place": "warehouse", "expires": null }),
+            ]
+        );
+    }
 
     fn seen(owner: Owner, name: Option<&str>, mob: Option<i32>) -> Seen<'_> {
         Seen { owner, name, mob, item: 100, count: 2 }
