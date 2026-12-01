@@ -1,4 +1,4 @@
-<!-- Übersicht (Startseite), Kachel Runs: oben die Bestenliste ab Lila (dauerhaft, über alle Runs), darunter nur der
+<!-- Übersicht (Startseite), Kachel Runs: oben die Bestenliste ab Lila (diese Woche, ab Montag), darunter nur der
      heutige Tag, kompakt: Zahlen in einer Zeile und drei schmale Spalten (beste Parses der Gilde, gespielte Dungeons,
      neueste Runs). Ältere unter „Runs“. Parses rechnet der Hub alle 5 Minuten im Hintergrund (parses/hall.py). -->
 <script lang="ts">
@@ -15,6 +15,7 @@
 	const TOP = 3;
 	const RUNS = 4;
 	const since = sinceMs('heute')!;
+	const week = sinceMs('woche')!;
 	// Parses und Legion sind ein eigenes Modul: fehlen sie, bleibt die Kachel ohne
 	const optional = <T,>(p: Promise<T>) => p.catch(() => null);
 
@@ -24,7 +25,7 @@
 		api<DungeonStat[]>(`/api/runs/dungeons?since_ms=${since}`),
 		optional(api<TopParse[]>(`/api/parses/top?since_ms=${since}&limit=${TOP}`)),
 		optional(api<LegionsOut>('/api/parses/legions')),
-		optional(api<Hall>('/api/parses/hall'))
+		optional(api<Hall>(`/api/parses/hall?since_ms=${week}`))
 	]);
 	const date = (ms: number) => new Date(ms).toLocaleDateString(i18n.locale, { day: '2-digit', month: '2-digit' });
 	const time = (ms: number) => new Date(ms).toLocaleTimeString(i18n.locale, { hour: '2-digit', minute: '2-digit' });

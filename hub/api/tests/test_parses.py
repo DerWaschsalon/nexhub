@@ -432,6 +432,9 @@ def test_bestenliste_ab_lila(as_user, database_url):
     assert sorted((e.name, e.eu) for e in index.entries) == [("A", 80), ("A", 90), ("B", 70), ("C", 100)]
     body = member.get("/api/parses/hall").json()
     assert [(e["name"], e["eu"]) for e in body["entries"]] == [("C", 100), ("A", 90)] and body["computed_at"]
+    week = member.get(f"/api/parses/hall?since_ms={NOW_MS - DAY_MS}").json()["entries"]
+    assert [(e["name"], e["eu"]) for e in week] == [("C", 100), ("A", 90)]
+    assert member.get(f"/api/parses/hall?since_ms={NOW_MS + DAY_MS}").json()["entries"] == []
     top = member.get(f"/api/parses/top?since_ms={NOW_MS - DAY_MS}").json()
     assert [(t["name"], t["eu"]) for t in top] == [("C", 100), ("A", 90), ("B", 70)]
 

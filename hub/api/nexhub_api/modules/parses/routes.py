@@ -5,7 +5,7 @@
     GET /api/parses/device/runs/{run_id}     eigener Run des gekoppelten NexBoards, für das Run-Bild in Discord
     POST /api/parses/device/fight            ein eben getöteter Boss (mob, Spieler), für die Plakette im DPS-Meter
     GET /api/parses/top?since_ms=            bester EU-Parse je Gildenmitglied seit since_ms (Startseite)
-    GET /api/parses/hall                     Bestenliste ab Lila über alle Runs
+    GET /api/parses/hall                     Bestenliste ab Lila, wahlweise ab since_ms (Startseite: diese Woche)
 
 /top und /hall lesen aus dem Verzeichnis aller Parses der Gilde, das hall.py alle 5 Minuten im Hintergrund rechnet
 (state.parses_index); neue Runs erscheinen dort also mit bis zu 5 Minuten Verzug.
@@ -341,12 +341,13 @@ async def top_parses(request: Request, user: CurrentUser, db: DB, since_ms: int,
 
 
 @router.get("/hall")
-async def hall(request: Request, user: CurrentUser) -> Hall:
-    """Je Mitglied der beste Parse ab Lila über alle Runs, die besten HALL_COUNT."""
+async def hall(request: Request, user: CurrentUser, since_ms: int | None = None) -> Hall:
+    """Je Mitglied der beste Parse ab Lila in Runs ab since_ms (ohne: alle Runs), die besten HALL_COUNT."""
     index: ParseIndex | None = getattr(request.app.state, "parses_index", None)
     if index is None:
         return Hall(computed_at=None, entries=[])
-    return Hall(computed_at=index.computed_at, entries=best_per_member(index.entries, HALL_MIN_EU)[:HALL_COUNT])
+    entries = index.entries if since_ms is None else [e for e in index.entries if e.start_ms >= since_ms]
+    return Hall(computed_at=index.computed_at, entries=best_per_member(entries, HALL_MIN_EU)[:HALL_COUNT])
 
 
 def best_per_member(entries: list[TopParse], min_eu: int = 0) -> list[TopParse]:
