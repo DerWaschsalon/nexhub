@@ -641,3 +641,91 @@ async def test_kill_parses_ohne_hub_leer(tmp_path, monkeypatch):
     finally:
         await runner.cleanup()
         await hub.close()
+
+
+# ------------------------------------------------------------ Inventar
+
+def inventory_feed(name="Navonex", stacks=None) -> dict:
+    stacks = stacks if stacks is not None else [
+        {"item": 503700031, "count": 173, "place": "bag", "expires": 1_797_379_200_000},
+        {"item": 100000001, "count": 2, "place": "warehouse", "expires": None}]
+    return {"event": "inventory", "at": 1, "data": {"name": name, "serverId": 2302, "stacks": stacks}}
+
+
+def test_inventory_body():
+    body = hubmod.inventory_body(inventory_feed()["data"])
+    assert body == {"name": "Navonex", "server_id": 2302, "stacks": [
+        {"item_id": 503700031, "count": 173, "place": "bag", "expires_ms": 1_797_379_200_000},
+        {"item_id": 100000001, "count": 2, "place": "warehouse", "expires_ms": None}]}
+    assert hubmod.inventory_body(inventory_feed(name="Na***x")["data"]) is None
+    assert hubmod.inventory_body(inventory_feed(stacks=[{"item": 1, "count": 0, "place": "bag"}])["data"]) is None
+    assert hubmod.inventory_body(inventory_feed(stacks=[{"item": 1, "count": 1, "place": "legion"}])["data"]) is None
+    assert hubmod.inventory_body(None) is None
+
+
+async def fake_inventory_hub(*statuses):
+    got, answers = [], list(statuses)
+
+    async def put(request):
+        got.append((request.headers.get("Authorization"), await request.json()))
+        return web.Response(status=answers.pop(0) if answers else 204)
+
+    app = web.Application()
+    app.router.add_put("/api/inventory/device", put)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    port = site._server.sockets[0].getsockname()[1]
+    return runner, f"http://127.0.0.1:{port}", got
+
+
+async def test_inventar_geht_gesammelt_an_den_hub(tmp_path, monkeypatch):
+    monkeypatch.setattr(hubmod, "INVENTORY_DELAY_S", 0.05)
+    monkeypatch.setattr(hubmod, "INVENTORY_RETRY_S", 0.05)
+    runner, url, got = await fake_inventory_hub(500)
+    hub = uploading_hub(tmp_path, url)
+    try:
+        await hub.on_capture("plugin_feed", inventory_feed(stacks=[]))
+        await hub.on_capture("plugin_feed", inventory_feed())  # kurz danach: nur der neueste Stand geht raus
+        await hub.on_capture("plugin_feed", {"event": "loot", "data": {}})  # andere Meldung
+        for _ in range(100):
+            if len(got) >= 2:
+                break
+            await asyncio.sleep(0.02)
+        assert len(got) == 2  # erst 500, dann erneut
+        assert got[1][0] == "Bearer geraete-token" and got[1][1]["name"] == "Navonex"
+        assert len(got[1][1]["stacks"]) == 2 and hub._inventory is None
+    finally:
+        await hub.close()
+        await runner.cleanup()
+
+
+async def test_inventar_nur_mit_hochladen(tmp_path):
+    hub = uploading_hub(tmp_path, "http://127.0.0.1:9")
+    hub.save(hub.settings.model_copy(update={"upload": False}))
+    await hub.on_capture("plugin_feed", inventory_feed())
+    assert hub._inventory is None and hub._inventory_task is None
+
+
+async def test_inventar_geht_mit_jedem_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(hubmod, "INVENTORY_DELAY_S", 0.05)
+    runner, url, got = await fake_inventory_hub()
+    hub = uploading_hub(tmp_path, url)
+    try:
+        hub.inventory_with_run()  # noch nichts gemeldet: nichts zu senden
+        assert hub._inventory_task is None
+        await hub.on_capture("plugin_feed", inventory_feed())
+        for _ in range(100):
+            if got:
+                break
+            await asyncio.sleep(0.02)
+        hub.inventory_with_run()  # nach einem Run derselbe Stand noch einmal, sofort
+        for _ in range(100):
+            if len(got) >= 2:
+                break
+            await asyncio.sleep(0.02)
+        assert len(got) == 2 and got[0][1] == got[1][1]
+    finally:
+        await hub.close()
+        await runner.cleanup()

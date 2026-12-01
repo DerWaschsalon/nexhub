@@ -11,6 +11,12 @@ legt es in den Postausgang (`~/.local/share/deckbar/outbox/`). Von dort geht es 
 erreichbar ist; was nicht ankommt, bleibt liegen und wird später erneut versucht. Nichts davon
 hält Mitschnitt, Leiste oder Overlay auf. Ist das Modul aus, spricht der Daemon den Hub nicht an.
 
+Inventar (braucht `upload`): Der Mitschnitt meldet Tasche und persönliches Lager des eigenen Charakters
+(`plugin_feed` `inventory`, ganz, bei jeder Änderung). Der Daemon sammelt INVENTORY_DELAY_S und schickt dann den
+letzten Stand an den Hub (PUT /api/inventory/device); nur der jeweils neueste zählt, nichts geht in den Postausgang.
+Nach jedem hochgeladenen Run geht der Stand sofort noch einmal mit, auch ohne Änderung. Klappt es nicht, versucht
+er es nach INVENTORY_RETRY_S erneut.
+
 Runs in Discord (Einstellung `discord`, braucht `upload`): Neben dem NexLog liegt im Postausgang der
 Run-Bericht (report.py, nexproto RunReport). Nach dem Upload geht er an den Hub, der ihn an TheWashBot
 weiterleitet – der einzige Weg vom NexBoard nach Discord (Daemon → Hub → Bot). Kommt der Bericht nicht
@@ -57,6 +63,10 @@ LOOT_GRACE_MS = 60_000  # die Beute des Endbosses steht erst nach seinem Tod zum
 NEXLOG, REPORT = ".nexlog.gz", ".report.json"  # Dateien im Postausgang: <Start>-<Dungeon> + Endung
 RETRY_S = (60, 300, 900, 1800)  # Wartezeiten nach einem Fehlschlag, dann bleibt es bei der letzten
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+INVENTORY_DELAY_S = 30  # Änderungen am Inventar so lange sammeln (Umräumen schickt viele), dann senden
+INVENTORY_RETRY_S = 300
+INVENTORY_MAX_STACKS = 2000  # Sicherung, so viele nimmt der Hub an
+PLACES = ("bag", "warehouse")
 
 
 def _url(v: str) -> str:
@@ -124,6 +134,27 @@ def drop_row(event: dict, at_ms: int) -> dict | None:
         return None  # nicht kürzen: ein gekürzter Name gehörte einer anderen Spielerin
     return {"t_ms": at_ms, "mob": int(event["mob"]), "item_id": int(event["itemId"]),
             "count": count, "owner": owner}
+
+
+def inventory_body(data: object) -> dict | None:
+    """Inventar-Meldung des Mitschnitts → Body für den Hub; ohne Namen oder mit kaputten Stapeln: None."""
+    if not isinstance(data, dict):
+        return None
+    name, server, stacks = data.get("name"), data.get("serverId"), data.get("stacks")
+    if not isinstance(name, str) or not name.strip() or len(name) > 64 or "*" in name:
+        return None
+    if not isinstance(stacks, list) or len(stacks) > INVENTORY_MAX_STACKS:
+        return None
+    is_int = lambda v: isinstance(v, int) and not isinstance(v, bool)  # noqa: E731
+    rows = []
+    for st in stacks:
+        if not isinstance(st, dict) or not is_int(st.get("item")) or not is_int(st.get("count")):
+            return None
+        expires = st.get("expires")
+        if st["count"] < 1 or st.get("place") not in PLACES or not (expires is None or is_int(expires)):
+            return None
+        rows.append({"item_id": st["item"], "count": st["count"], "place": st["place"], "expires_ms": expires})
+    return {"name": name.strip(), "server_id": server if is_int(server) else None, "stacks": rows}
 
 
 class DropFeed:
@@ -210,6 +241,10 @@ class Hub:
         self.deaths: Callable[[int, int], list[dict]] = lambda start_ms, end_ms: []
         self.loot: Callable[[int, int], list[dict] | None] = lambda start_ms, end_ms: None
         self.drops: Callable[[int, int], list[dict] | None] = lambda start_ms, end_ms: None
+        # Inventar: letzter noch nicht gesendeter Stand und die Aufgabe, die ihn nach INVENTORY_DELAY_S schickt
+        self._inventory: dict | None = None
+        self._inventory_seen: dict | None = None  # zuletzt gemeldeter Stand, auch wenn schon gesendet
+        self._inventory_task: asyncio.Task | None = None
 
     # ------------------------------------------------------------ Einstellungen
     def save(self, settings: HubSettings) -> None:
@@ -266,6 +301,8 @@ class Hub:
 
     async def close(self) -> None:
         await self.cancel_pairing(notify=False)
+        if self._inventory_task:
+            self._inventory_task.cancel()
         if self._session and not self._session.closed:
             await self._session.close()
 
@@ -369,6 +406,54 @@ class Hub:
                 await asyncio.wait_for(self._wake.wait(), max(1.0, wait))
             except TimeoutError:
                 pass
+
+    # ------------------------------------------------------------ Inventar
+    def _may_upload(self) -> bool:
+        return self.enabled and self.settings.upload and bool(self.settings.token) and bool(self.settings.url)
+
+    async def on_capture(self, kind: str, payload: dict) -> None:
+        """Abnehmer für Capture.data_listeners: Inventar des eigenen Charakters merken und bald senden."""
+        if kind != "plugin_feed" or payload.get("event") != "inventory" or not self._may_upload():
+            return
+        body = inventory_body(payload.get("data"))
+        if body is None:
+            log.warning("Inventar-Meldung des Mitschnitts unlesbar, nicht gesendet")
+            return
+        self._inventory = self._inventory_seen = body
+        self._schedule_inventory(INVENTORY_DELAY_S)
+
+    def _schedule_inventory(self, delay: float) -> None:
+        if self._inventory_task is None or self._inventory_task.done():
+            self._inventory_task = asyncio.create_task(self._send_inventory(delay))
+
+    def inventory_with_run(self) -> None:
+        """Nach einem hochgeladenen Run: den letzten Stand gleich mitschicken (wartet schon einer, geht er mit)."""
+        if self._inventory_seen is not None and self._may_upload():
+            self._inventory = self._inventory or self._inventory_seen
+            if self._inventory_task is not None and not self._inventory_task.done():
+                self._inventory_task.cancel()
+            self._inventory_task = asyncio.create_task(self._send_inventory(0))
+
+    async def _send_inventory(self, delay: float) -> None:
+        while True:
+            await asyncio.sleep(delay)
+            body = self._inventory
+            if body is None or not self._may_upload():
+                return
+            try:
+                status, _ = await self._call("PUT", "/api/inventory/device", auth=True, json=body)
+            except HubError as e:
+                log.info("Inventar nicht gesendet: %s", e)
+                status = 0
+            if status in (200, 204):
+                if self._inventory is body:  # sonst kam inzwischen ein neuerer Stand
+                    self._inventory = None
+                    return
+                delay = INVENTORY_DELAY_S
+            else:
+                if status:
+                    log.info("Inventar nicht gesendet: Hub antwortet %s", status)
+                delay = INVENTORY_RETRY_S
 
     # ------------------------------------------------------------ Runs hochladen
     async def on_fight(self, fight: dict) -> None:
@@ -544,6 +629,7 @@ class Hub:
         if status in (200, 201):
             if status == 201 and isinstance(body.get("id"), int):
                 await self.send_report(path, body["id"])
+                self.inventory_with_run()
             path.with_name(path.name.removesuffix(NEXLOG) + REPORT).unlink(missing_ok=True)
             path.unlink(missing_ok=True)
             self._failures = 0

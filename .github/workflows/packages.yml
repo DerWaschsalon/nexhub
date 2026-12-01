@@ -54,3 +54,31 @@ jobs:
       # das Radar läuft im Daemon und nutzt dessen Umgebung; der Goldtest überspringt sich ohne Mitschnitte
       - run: uv run --project ../daemon python -m pytest -q tests
         working-directory: nexboard/radar
+
+  # capture: der Mitschnitt (deckbar-capture) mit dem A2Tools-Kern, ohne und mit patches/ (Feature drop-owner)
+  capture:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: nexboard/capture
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: nexboard/capture
+      # wie die CI von A2Tools: Tauri braucht unter Linux WebKitGTK und Co.
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev
+      - run: mkdir -p a2tools/dist && echo '<!doctype html>' > a2tools/dist/index.html
+      - run: cargo fmt --check
+      - run: cargo test --release
+      - run: git -C a2tools apply ../patches/a2tools-drop-owner.patch
+      - run: cargo test --release --features drop-owner
+      - run: cargo clippy --release --features drop-owner -- -D warnings

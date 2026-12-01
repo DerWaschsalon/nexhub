@@ -148,6 +148,7 @@ class NexBoard:
         drops = DropFeed()
         self.dps.capture.data_listeners.append(drops.on_capture)
         self.hub.drops = lambda start_ms, end_ms: drops.between(start_ms, end_ms) if own() else None
+        self.dps.capture.data_listeners.append(self.hub.on_capture)  # Inventar des eigenen Charakters
         self._sync_radar()
         # Oberfläche des A2Tools-Meters mit dem Plugin-Host (eigener Port, siehe __main__); Testinstanzen
         # bekommen eigene Plugin-Ordner, damit sie die installierten Plugins nicht anfassen
