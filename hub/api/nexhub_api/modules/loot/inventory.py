@@ -1,7 +1,8 @@
 """Inventar: Tasche und persönliches Lager der eigenen Charaktere, vom gekoppelten NexBoard gemeldet.
 
     PUT /api/inventory/device   ganzer Stand eines Charakters (NexBoard, Geräte-Token); ersetzt den alten
-    GET /api/inventory          die eigenen Charaktere mit ihren Gegenständen (Name, Symbol, Seltenheit)
+    GET /api/inventory          die eigenen Charaktere mit ihren Gegenständen (Name, Symbol, Seltenheit) und dem
+                                Marktpreis je Stück, wo es einen gibt (market.py, aion2.exchange)
 
 Der Mitschnitt liest die Liste beim Einloggen und jede Änderung danach (A2Tools, capture/inventory.rs); der Daemon
 schickt den Stand gesammelt (hub.py, INVENTORY_DELAY_S). Gespeichert wird nur der letzte Stand je Konto und Charakter,
@@ -21,6 +22,7 @@ from ...db import aware
 from ...deps import DB, CurrentDevice, CurrentUser
 from ...models import Base, BigID
 from .items import Item as ItemRow
+from .market import SOURCE, MarketPrice, tradable
 
 router = APIRouter(prefix="/api/inventory", tags=["runs"])
 
@@ -64,6 +66,8 @@ class InventoryItem(BaseModel):
     icon: str | None
     grade: str | None
     category: str | None
+    tradable: bool  # nicht gebunden; ohne Namen unbekannt und als handelbar gezählt
+    unit_price: int | None  # günstigstes Angebot je Stück auf dem Server des Charakters, None: kein Preis
 
 
 class CharacterInventory(BaseModel):
@@ -71,6 +75,9 @@ class CharacterInventory(BaseModel):
     server_id: int | None
     updated_at: datetime
     items: list[InventoryItem]
+    market_server: str | None  # Name des Servers bei der Preisquelle
+    prices_at: datetime | None  # letzter Preisabruf für diesen Server, None: noch keiner
+    price_source: str = SOURCE
 
 
 @router.put("/device", status_code=204)
@@ -107,15 +114,27 @@ async def get_inventory(user: CurrentUser, db: DB) -> list[CharacterInventory]:
     stacks = {r.id: merged(r.stacks) for r in rows}
     ids = {item_id for m in stacks.values() for item_id, _ in m}
     items = {i.id: i for i in (await db.scalars(select(ItemRow).where(ItemRow.id.in_(ids)))).all()} if ids else {}
+    servers = {r.server_id for r in rows if r.server_id is not None}
+    prices: dict[tuple[int, int], MarketPrice] = {}
+    if ids and servers:
+        found = await db.scalars(select(MarketPrice).where(MarketPrice.server_id.in_(servers),
+                                                           MarketPrice.item_id.in_(ids)))
+        prices = {(p.server_id, p.item_id): p for p in found.all()}
     out = []
     for r in rows:
         listed = []
         for (item_id, place), s in stacks[r.id].items():
             it = items.get(item_id)
+            free = tradable(it and it.name_en)
+            p = prices.get((r.server_id, item_id)) if r.server_id is not None else None
             listed.append(InventoryItem(item_id=item_id, count=s["count"], place=place, expires_ms=s["expires_ms"],
                                         name=it and it.name_en, icon=it and it.icon, grade=it and it.grade,
-                                        category=it and it.category))
+                                        category=it and it.category, tradable=free,
+                                        unit_price=p.price if p and free else None))
         listed.sort(key=lambda i: (i.place, i.name is None, i.name or "", i.item_id))
+        mine = [p for (server, _), p in prices.items() if server == r.server_id]
+        latest = max(mine, key=lambda p: aware(p.fetched_at), default=None)
         out.append(CharacterInventory(name=r.name, server_id=r.server_id, updated_at=aware(r.updated_at),
-                                      items=listed))
+                                      items=listed, market_server=latest and latest.server_name,
+                                      prices_at=latest and aware(latest.fetched_at)))
     return out
