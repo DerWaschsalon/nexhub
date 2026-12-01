@@ -1,7 +1,8 @@
 <!-- Modul Beute: zwei Ansichten. „Dropraten“: Dungeon wählen, je Boss zuerst die persönlichen Drops, dann
      die Gruppen-Würfe, jeweils mit „bei wie vielen Siegen“ und, ab genug Siegen, der Rate „1 zu N“ mit dem
      Band, in dem die wahre Rate wahrscheinlich liegt. „Spieler“: was ein Spieler bekommen hat, neueste zuerst.
-     Ansicht, Filter und Spieler stehen in der Adresse. -->
+     „Inventar“: Tasche und Lager der eigenen Charaktere (modules/loot/components/InventoryView.svelte).
+     Ansicht, Filter, Spieler und Charakter stehen in der Adresse. -->
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -11,6 +12,7 @@
 	import { formatMs, formatNumber } from '#lib/format.ts';
 	import { t } from '#lib/i18n.svelte.ts';
 	import { PAGE, rareOrBetter, type LootItem, type LootPlayerDrop } from '#modules/loot/api.ts';
+	import InventoryView from '#modules/loot/components/InventoryView.svelte';
 	import ItemCell from '#modules/loot/components/ItemCell.svelte';
 	import type { PageProps } from './$types';
 
@@ -29,7 +31,8 @@
 
 	const views = $derived([
 		{ id: 'raten', label: t('loot.view.rates') },
-		{ id: 'spieler', label: t('loot.view.players') }
+		{ id: 'spieler', label: t('loot.view.players') },
+		{ id: 'inventar', label: t('inv.title') }
 	]);
 	const keep = (grade: string | null) => data.all || rareOrBetter(grade);
 	const shown = (items: LootItem[]) => items.filter((i) => keep(i.grade));
@@ -118,13 +121,18 @@
 
 <div class="bar">
 	<Tabs tabs={views} active={data.view} onselect={(id) => go({ ansicht: id === 'raten' ? null : id })} label={t('loot.title')} />
-	<label class="check">
-		<input type="checkbox" checked={!data.all} onchange={(e) => go({ alle: e.currentTarget.checked ? null : '1' })} />
-		{t('loot.rareOnly')}
-	</label>
+	{#if data.view !== 'inventar'}
+		<label class="check">
+			<input type="checkbox" checked={!data.all} onchange={(e) => go({ alle: e.currentTarget.checked ? null : '1' })} />
+			{t('loot.rareOnly')}
+		</label>
+	{/if}
 </div>
 
-{#if data.view === 'raten'}
+{#if data.view === 'inventar'}
+	<p class="dim intro">{t('inv.intro')}</p>
+	<InventoryView chars={data.inventories} char={data.char} onchar={(name) => go({ charakter: name })} />
+{:else if data.view === 'raten'}
 	{#if !dungeon}
 		<p class="notice">{t('loot.none')}</p>
 	{:else}
@@ -238,5 +246,9 @@
 	}
 	.more {
 		margin-top: 14px;
+	}
+	.intro {
+		margin: 0 0 14px;
+		font-size: 14px;
 	}
 </style>
