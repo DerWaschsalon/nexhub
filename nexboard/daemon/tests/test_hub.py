@@ -706,3 +706,26 @@ async def test_inventar_nur_mit_hochladen(tmp_path):
     hub.save(hub.settings.model_copy(update={"upload": False}))
     await hub.on_capture("plugin_feed", inventory_feed())
     assert hub._inventory is None and hub._inventory_task is None
+
+
+async def test_inventar_geht_mit_jedem_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(hubmod, "INVENTORY_DELAY_S", 0.05)
+    runner, url, got = await fake_inventory_hub()
+    hub = uploading_hub(tmp_path, url)
+    try:
+        hub.inventory_with_run()  # noch nichts gemeldet: nichts zu senden
+        assert hub._inventory_task is None
+        await hub.on_capture("plugin_feed", inventory_feed())
+        for _ in range(100):
+            if got:
+                break
+            await asyncio.sleep(0.02)
+        hub.inventory_with_run()  # nach einem Run derselbe Stand noch einmal, sofort
+        for _ in range(100):
+            if len(got) >= 2:
+                break
+            await asyncio.sleep(0.02)
+        assert len(got) == 2 and got[0][1] == got[1][1]
+    finally:
+        await hub.close()
+        await runner.cleanup()

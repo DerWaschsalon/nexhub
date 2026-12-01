@@ -14,7 +14,8 @@ hält Mitschnitt, Leiste oder Overlay auf. Ist das Modul aus, spricht der Daemon
 Inventar (braucht `upload`): Der Mitschnitt meldet Tasche und persönliches Lager des eigenen Charakters
 (`plugin_feed` `inventory`, ganz, bei jeder Änderung). Der Daemon sammelt INVENTORY_DELAY_S und schickt dann den
 letzten Stand an den Hub (PUT /api/inventory/device); nur der jeweils neueste zählt, nichts geht in den Postausgang.
-Klappt es nicht, versucht er es nach INVENTORY_RETRY_S erneut.
+Nach jedem hochgeladenen Run geht der Stand sofort noch einmal mit, auch ohne Änderung. Klappt es nicht, versucht
+er es nach INVENTORY_RETRY_S erneut.
 
 Runs in Discord (Einstellung `discord`, braucht `upload`): Neben dem NexLog liegt im Postausgang der
 Run-Bericht (report.py, nexproto RunReport). Nach dem Upload geht er an den Hub, der ihn an TheWashBot
@@ -242,6 +243,7 @@ class Hub:
         self.drops: Callable[[int, int], list[dict] | None] = lambda start_ms, end_ms: None
         # Inventar: letzter noch nicht gesendeter Stand und die Aufgabe, die ihn nach INVENTORY_DELAY_S schickt
         self._inventory: dict | None = None
+        self._inventory_seen: dict | None = None  # zuletzt gemeldeter Stand, auch wenn schon gesendet
         self._inventory_task: asyncio.Task | None = None
 
     # ------------------------------------------------------------ Einstellungen
@@ -417,12 +419,22 @@ class Hub:
         if body is None:
             log.warning("Inventar-Meldung des Mitschnitts unlesbar, nicht gesendet")
             return
-        self._inventory = body
-        if self._inventory_task is None or self._inventory_task.done():
-            self._inventory_task = asyncio.create_task(self._send_inventory())
+        self._inventory = self._inventory_seen = body
+        self._schedule_inventory(INVENTORY_DELAY_S)
 
-    async def _send_inventory(self) -> None:
-        delay = INVENTORY_DELAY_S
+    def _schedule_inventory(self, delay: float) -> None:
+        if self._inventory_task is None or self._inventory_task.done():
+            self._inventory_task = asyncio.create_task(self._send_inventory(delay))
+
+    def inventory_with_run(self) -> None:
+        """Nach einem hochgeladenen Run: den letzten Stand gleich mitschicken (wartet schon einer, geht er mit)."""
+        if self._inventory_seen is not None and self._may_upload():
+            self._inventory = self._inventory or self._inventory_seen
+            if self._inventory_task is not None and not self._inventory_task.done():
+                self._inventory_task.cancel()
+            self._inventory_task = asyncio.create_task(self._send_inventory(0))
+
+    async def _send_inventory(self, delay: float) -> None:
         while True:
             await asyncio.sleep(delay)
             body = self._inventory
@@ -617,6 +629,7 @@ class Hub:
         if status in (200, 201):
             if status == 201 and isinstance(body.get("id"), int):
                 await self.send_report(path, body["id"])
+                self.inventory_with_run()
             path.with_name(path.name.removesuffix(NEXLOG) + REPORT).unlink(missing_ok=True)
             path.unlink(missing_ok=True)
             self._failures = 0
