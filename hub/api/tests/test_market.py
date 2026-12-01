@@ -61,7 +61,8 @@ def fetch(database_url, api):
         async with httpx.AsyncClient(transport=httpx.MockTransport(api)) as http:
             n = await MarketFetcher(sm, http, pause=0).tick()
         async with sm() as db:
-            rows = {p.item_id: (p.price, p.listings, p.server_name) for p in (await db.scalars(select(MarketPrice))).all()}
+            found = (await db.scalars(select(MarketPrice))).all()
+            rows = {p.item_id: (p.price, p.listings, p.server_name) for p in found}
         await engine.dispose()
         return n, rows
     return asyncio.run(go())

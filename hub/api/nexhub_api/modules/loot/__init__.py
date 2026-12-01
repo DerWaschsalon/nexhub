@@ -14,7 +14,8 @@ from .market import MarketFetcher
 
 
 def start(state: State, runtime: Runtime) -> list[Coroutine[Any, Any, None]]:
-    return [ItemFetcher(runtime.sessionmaker, runtime.http).run(), MarketFetcher(runtime.sessionmaker, runtime.http).run()]
+    return [ItemFetcher(runtime.sessionmaker, runtime.http).run(),
+            MarketFetcher(runtime.sessionmaker, runtime.http).run()]
 
 
 MODULE = ApiModule("loot", (routes.router, inventory.router), requires=("logs",), start=start)
