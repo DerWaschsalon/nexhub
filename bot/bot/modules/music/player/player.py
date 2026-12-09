@@ -55,6 +55,7 @@ class Player:
         self.guild = guild
         self.queue: list[Track] = []
         self.current: Track | None = None
+        self.started_at = 0.0  # Uhr der asyncio-Schleife; der jüngste Titel steht im Bot-Status
         self.loop = "aus"
         self.volume = DEFAULT_VOLUME
         self.text_channel: discord.abc.Messageable | None = None
@@ -107,8 +108,9 @@ class Player:
 
     async def _wait_idle(self) -> bool:
         self.current = None
+        self._wakeup.clear()  # vor dem ersten await, sonst geht ein gleichzeitiges wake() verloren
         await self.delete_np()
-        self._wakeup.clear()
+        await self.module.show_status()
         try:
             await asyncio.wait_for(self._wakeup.wait(), IDLE_TIMEOUT_S)
         except TimeoutError:
@@ -128,7 +130,9 @@ class Player:
             loop.call_soon_threadsafe(done.set)
 
         vc.play(source, after=after)
+        self.started_at = loop.time()
         await self.send_np()
+        await self.module.show_status()
         await done.wait()
 
     def wake(self) -> None:

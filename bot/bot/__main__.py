@@ -13,6 +13,7 @@ from nexproto.hubapi import log_request_ids
 from .admin.control import ControlApi
 from .admin.setup import Setup
 from .core import ModuleHost
+from .core.status import IDLE_STATUS, listening
 from .db import Database
 from .errors import UserError
 from .modules import MODULES
@@ -29,7 +30,7 @@ class Bot(commands.Bot):
             command_prefix=commands.when_mentioned,
             intents=intents,
             allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=True),
-            activity=discord.Activity(type=discord.ActivityType.listening, name="/play"),
+            activity=listening(IDLE_STATUS),
             tree_cls=CommandTree,
         )
         self.db = db

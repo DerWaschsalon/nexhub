@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
+from bot.core.status import IDLE_STATUS, STATUS_MAX, listening
+from bot.modules.music.player import MusicPlayer
 from bot.modules.music.player.commands import added_text, station_label
 from bot.modules.music.player.player import FFMPEG_BEFORE, ffmpeg_before, fmt_time
 from bot.modules.music.player.sources import SPOTIFY_RE, Track, _find_key, is_url
@@ -68,6 +71,43 @@ def test_queue_order_and_loops() -> None:
         p.current = p._next()
         seq.append(p.current.title)
     assert seq == ["a", "b", "a", "b", "a"]
+
+
+def make_module(*players: Any) -> Any:
+    module = MusicPlayer.__new__(MusicPlayer)
+    module.players = dict(enumerate(players))
+    module.client = MagicMock(change_presence=AsyncMock())
+    module.log = MagicMock()
+    return module
+
+
+def test_status_shows_newest_track() -> None:
+    older = MagicMock(current=t("alt"), started_at=1.0)
+    newer = MagicMock(current=t("neu"), started_at=2.0)
+    module = make_module(newer, older)
+    assert module.status_text() == "neu"
+    newer.current = None
+    assert module.status_text() == "alt"
+    older.current = None
+    assert module.status_text() == IDLE_STATUS
+    assert listening("x" * 200).name == "x" * STATUS_MAX
+
+
+def test_wake_while_resetting_status_is_not_lost() -> None:
+    async def go() -> None:
+        p = make_player([])
+        p._wakeup, p.np_message = asyncio.Event(), None
+        p.module = MagicMock(show_status=AsyncMock(side_effect=p.wake))
+        assert await asyncio.wait_for(p._wait_idle(), 1)
+
+    asyncio.run(go())
+
+
+def test_status_survives_lost_connection() -> None:
+    module = make_module()
+    module.client.change_presence.side_effect = ConnectionResetError
+    asyncio.run(module.show_status())
+    module.log.warning.assert_called_once()
 
 
 def test_source_detection() -> None:
