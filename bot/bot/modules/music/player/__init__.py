@@ -14,6 +14,7 @@ from nexcore import ModuleInfo
 from bot.core import BotContext, BotModule, GuildSettings
 from bot.core.http import HTTP_TIMEOUT
 from bot.core.module import Listener
+from bot.core.status import IDLE_STATUS, listening
 from bot.errors import UserError
 from bot.hubpages import Page
 
@@ -72,7 +73,9 @@ class MusicPlayer(BotModule):
         await super().shutdown()
 
     def listeners(self) -> dict[str, Listener]:
-        return {"on_voice_state_update": self.on_voice_state_update}
+        # Nach einer neuen Verbindung zeigt Discord sonst wieder den Status vom Start
+        return {"on_voice_state_update": self.on_voice_state_update,
+                "on_ready": self.show_status, "on_resumed": self.show_status}
 
     def cog(self) -> commands.Cog:
         from .commands import MusicCog
@@ -143,6 +146,21 @@ class MusicPlayer(BotModule):
             timer.cancel()
         if guild.voice_client:
             await guild.voice_client.disconnect(force=True)
+        await self.show_status()
+
+    def status_text(self) -> str:
+        """Der laufende Titel, sonst der Status vom Start. Discord kennt nur einen Status für alle
+        Server, deshalb zählt der zuletzt gestartete Titel."""
+        for player in sorted(self.players.values(), key=lambda p: p.started_at, reverse=True):
+            if player.current:
+                return player.current.title
+        return IDLE_STATUS
+
+    async def show_status(self) -> None:
+        try:
+            await self.client.change_presence(activity=listening(self.status_text()))
+        except ConnectionError as e:  # Verbindung gerade weg: die Musik soll trotzdem weiterlaufen
+            self.log.warning("Status nicht gesetzt: %r", e)
 
     def add(self, player: Player, tracks: list[Track], *, front: bool) -> None:
         if front:
