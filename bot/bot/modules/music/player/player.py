@@ -23,6 +23,7 @@ log = logging.getLogger("thewashbot.music.player")
 IDLE_TIMEOUT_S = 300
 DEFAULT_VOLUME = 0.6
 SAY_SECONDS = 30
+CHANNEL_STATUS_MAX = 500  # Grenze von Discord
 FFMPEG_BEFORE = "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -nostdin"
 LOOP_LABELS = {"aus": "aus", "song": "Song", "liste": "Warteschlange"}
 HOUR_S, MINUTE_S = 3600, 60
@@ -60,6 +61,7 @@ class Player:
         self.volume = DEFAULT_VOLUME
         self.text_channel: discord.abc.Messageable | None = None
         self.np_message: discord.Message | None = None
+        self.status_channel: discord.VoiceChannel | None = None  # hier steht gerade unser Titel
         self._wakeup = asyncio.Event()
         self._skipped = False
         self.task = asyncio.create_task(self._run(), name=f"player-{guild.id}")
@@ -111,6 +113,7 @@ class Player:
         self._wakeup.clear()  # vor dem ersten await, sonst geht ein gleichzeitiges wake() verloren
         await self.delete_np()
         await self.module.show_status()
+        await self.show_channel_status()
         try:
             await asyncio.wait_for(self._wakeup.wait(), IDLE_TIMEOUT_S)
         except TimeoutError:
@@ -133,6 +136,7 @@ class Player:
         self.started_at = loop.time()
         await self.send_np()
         await self.module.show_status()
+        await self.show_channel_status()
         await done.wait()
 
     def wake(self) -> None:
@@ -156,6 +160,25 @@ class Player:
                 await self.text_channel.send(text, delete_after=SAY_SECONDS)
             except discord.HTTPException:
                 pass
+
+    async def show_channel_status(self) -> None:
+        """Den laufenden Titel unter den Sprachkanal schreiben. Läuft nichts mehr oder wurde der Bot
+        verschoben, wird der alte Kanal geleert."""
+        voice = self.guild.me.voice
+        channel = voice.channel if voice and self.current else None
+        old = self.status_channel
+        self.status_channel = channel if isinstance(channel, discord.VoiceChannel) else None  # Stage kennt keinen
+        if old and old != self.status_channel:
+            await self._set_channel_status(old, None)
+        if self.status_channel and self.current:
+            icon = "📻" if self.current.direct else "🎵"
+            await self._set_channel_status(self.status_channel, f"{icon} {self.current.title}"[:CHANNEL_STATUS_MAX])
+
+    async def _set_channel_status(self, channel: discord.VoiceChannel, text: str | None) -> None:
+        try:
+            await channel.edit(status=text)
+        except discord.HTTPException as e:  # meist fehlt das Recht „Sprachkanal-Status festlegen“
+            log.warning("Kanalstatus nicht gesetzt: %s", e)
 
     def np_embed(self) -> discord.Embed:
         t = self.current

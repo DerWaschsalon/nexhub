@@ -7,7 +7,7 @@ Ein Bot für alles, was ihr bisher mit mehreren Bots macht. Alle Befehle sind Sl
 
 | Bereich | Befehle | Was passiert |
 |---|---|---|
-| **Musik** | `/play`, `/skip`, `/stop`, `/pause`, `/weiter`, `/warteschlange`, `/jetzt`, `/lautstaerke`, `/wiederholen`, `/mischen`, `/entfernen` | YouTube-Links und -Suche, SoundCloud, Spotify-Links (Titel, Alben, Playlists, gesucht auf YouTube). Eine „Läuft gerade“-Nachricht mit Buttons, die alte wird gelöscht. Der laufende Titel steht auch im Status des Bots. Allein im Kanal geht der Bot nach 1 Min., bei leerer Warteschlange nach 5 Min. |
+| **Musik** | `/play`, `/skip`, `/stop`, `/pause`, `/weiter`, `/warteschlange`, `/jetzt`, `/lautstaerke`, `/wiederholen`, `/mischen`, `/entfernen` | YouTube-Links und -Suche, SoundCloud, Spotify-Links (Titel, Alben, Playlists, gesucht auf YouTube). Eine „Läuft gerade“-Nachricht mit Buttons, die alte wird gelöscht. Der laufende Titel steht auch im Status des Bots und unter dem Sprachkanal (braucht das Recht „Sprachkanal-Status festlegen“). Allein im Kanal geht der Bot nach 1 Min., bei leerer Warteschlange nach 5 Min. |
 | **Radio** | `/radio sender:` oder `/radio url:` | Zehntausende Sender aus radio-browser.info, Vorschläge beim Tippen. Oder direkt eine Stream-Adresse. |
 | **Rollen** | `/rollen-panel` | Nachricht mit Buttons, über die man sich Rollen selbst nimmt oder abgibt. Funktioniert auch nach Neustarts. |
 | **Willkommen** | Klick-Panel oder `/setup aendern` | Begrüßung mit Platzhaltern `{user}`, `{name}`, `{server}`, `{anzahl}`, Rolle für Neue |
@@ -59,12 +59,12 @@ Neustart des Bots weiter. Die `/setup`- und `/aufraeumen`-Befehle sehen nur Leut
 4. Bot einladen mit diesem Link (Client-ID von der Seite **OAuth2** einsetzen):
 
    ```
-   https://discord.com/oauth2/authorize?client_id=DEINE_CLIENT_ID&scope=bot+applications.commands&permissions=1099800374290
+   https://discord.com/oauth2/authorize?client_id=DEINE_CLIENT_ID&scope=bot+applications.commands&permissions=282574777084946
    ```
 
    Die Rechte: Kanäle sehen, Nachrichten senden/verwalten/Verlauf lesen, Links einbetten, Dateien,
-   externe Emojis, Sprache verbinden/sprechen/verschieben, Kanäle und Rollen verwalten, kicken,
-   Timeout.
+   externe Emojis, Sprache verbinden/sprechen/verschieben, Sprachkanal-Status festlegen, Kanäle und
+   Rollen verwalten, kicken, Timeout.
 5. Nach dem Einladen in den **Servereinstellungen → Rollen** die Rolle des Bots **über** die Rollen
    ziehen, die er vergeben soll (Autorolle, Rollen-Panel) und über die Bots, die er entfernen soll.
 

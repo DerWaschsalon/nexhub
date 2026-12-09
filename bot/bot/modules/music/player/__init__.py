@@ -141,6 +141,7 @@ class MusicPlayer(BotModule):
             if player.task is not asyncio.current_task():
                 player.task.cancel()
             await player.delete_np()
+            await player.show_channel_status()
         timer = self.alone_timers.pop(guild.id, None)
         if timer and timer is not asyncio.current_task():
             timer.cancel()
@@ -206,6 +207,9 @@ class MusicPlayer(BotModule):
             if guild.id in self.players:
                 await self.disconnect(guild)
             return
+        player = self.players.get(guild.id)
+        if member == guild.me and before.channel != after.channel and player:  # in einen anderen Kanal verschoben
+            await player.show_channel_status()
         vc = guild.voice_client
         if vc is None:
             return
