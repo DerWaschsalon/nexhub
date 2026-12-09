@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
+
+import discord
 
 from bot.core.status import IDLE_STATUS, STATUS_MAX, listening
 from bot.modules.music.player import MusicPlayer
@@ -96,7 +99,7 @@ def test_status_shows_newest_track() -> None:
 def test_wake_while_resetting_status_is_not_lost() -> None:
     async def go() -> None:
         p = make_player([])
-        p._wakeup, p.np_message = asyncio.Event(), None
+        p._wakeup, p.np_message, p.show_channel_status = asyncio.Event(), None, AsyncMock()
         p.module = MagicMock(show_status=AsyncMock(side_effect=p.wake))
         assert await asyncio.wait_for(p._wait_idle(), 1)
 
@@ -108,6 +111,32 @@ def test_status_survives_lost_connection() -> None:
     module.client.change_presence.side_effect = ConnectionResetError
     asyncio.run(module.show_status())
     module.log.warning.assert_called_once()
+
+
+def voice_channel() -> Any:
+    return MagicMock(spec=discord.VoiceChannel, edit=AsyncMock())
+
+
+def test_channel_status_follows_bot_and_is_cleared() -> None:
+    async def go() -> None:
+        first, second = voice_channel(), voice_channel()
+        voice = SimpleNamespace(channel=first)
+        p = make_player([])
+        p.guild, p.status_channel = SimpleNamespace(me=SimpleNamespace(voice=voice)), None
+        p.current = t("Lied")
+        await p.show_channel_status()
+        first.edit.assert_awaited_once_with(status="🎵 Lied")
+        voice.channel = second           # verschoben: alter Kanal leer, neuer bekommt den Titel
+        await p.show_channel_status()
+        first.edit.assert_awaited_with(status=None)
+        second.edit.assert_awaited_once_with(status="🎵 Lied")
+        p.current = None                 # nichts läuft mehr; ein fehlendes Recht stört dabei nicht
+        second.edit.side_effect = discord.Forbidden(MagicMock(status=403, reason=""), "")
+        await p.show_channel_status()
+        second.edit.assert_awaited_with(status=None)
+        assert p.status_channel is None
+
+    asyncio.run(go())
 
 
 def test_source_detection() -> None:
