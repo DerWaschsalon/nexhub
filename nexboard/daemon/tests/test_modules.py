@@ -22,8 +22,9 @@ def test_dependency_graph(tmp_path):
     assert m.requirements("aion2.plugins") == {"aion2.overlay", "aion2.dps"}
     assert m.order == ["deck", "aion2.dps", "aion2.overlay", "aion2.plugins", "aion2.runs", "aion2.schedule",
                        "aion2.radar", "aion2.warnings", "aion2.field_bosses", "aion2.effects", "poe1.client",
-                       "poe1.leveling", "hub", "updates"]
+                       "poe1.leveling", "poe2.client", "poe2.leveling", "hub", "updates"]
     assert m.requirements("poe1.leveling") == {"poe1.client"}
+    assert m.requirements("poe2.leveling") == {"poe2.client"}
     for mid, info in m.infos.items():
         assert all(r in m.infos for r in info.requires), mid
 

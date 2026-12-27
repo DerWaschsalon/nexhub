@@ -10,7 +10,6 @@ from dataclasses import dataclass, field
 
 from .data import LevelingData
 from .terms import (
-    ACT_NAMES,
     AREA,
     BUY_GEM,
     BUY_ITEM,
@@ -34,11 +33,14 @@ LAB_COLOR = "569777"
 ARENA_COLOR = "CC99FF"  # was hinter (img:arena) bzw. (img:in-out2) steht
 LAYOUT_COLOR = "00FFFF"  # Begriff mit Layout-Bild
 BUY_COLOR = "FF00FF"
+HOSTILE = " (hostile)"  # PoE 2: dieselbe Zone vor und nach dem Kampf, im Text ohne den Zusatz
+NAMED_COLORS = {"aqua": LAYOUT_COLOR, "red": "FF0000", "lime": QUEST_ITEM_COLOR, "yellow": "FFFF00"}
 TAGS = (OPTIONAL, LEAGUE_START, TWINK)
 NO_SPACE_BEFORE = ",.:)"
 NOT_KILLED = ("everything,", "it")  # „kill everything“ / „kill it“: das Wort danach ist kein Gegner
 BREAKING_EGGS = "breaking_some_eggs"
 HARDCODED_BUY = re.compile(r"\(.*\)buy.gems", re.IGNORECASE)  # Guide nennt den Kauf schon selbst
+HEX_COLOR = re.compile(r"[0-9a-fA-F]{6}")
 QUEST_ITEM = re.compile(r"\(quest:([^)]*)\)")
 
 
@@ -195,8 +197,9 @@ class PageRenderer:
         if not area:
             return area_id
         name = area.map_name if waypoint and area.map_name else area.name
+        name = name.split(HOSTILE)[0]
         other_act = where.act and area.act != where.act and "labyrinth" not in area_id
-        return f"{ACT_NAMES[area.act]} | {name}" if other_act or where.hideout else name
+        return f"{self.data.act_name(area.act)} | {name}" if other_act or where.hideout else name
 
     @staticmethod
     def _color(word: str, previous: str, after_kill: bool) -> str:
@@ -221,7 +224,7 @@ def _override(word: str, color: str, segment: Segment) -> str:
         return color
     own = _inside(word, "(color:")
     segment.text = segment.text.replace(f"(color:{own})", "")
-    return own
+    return NAMED_COLORS.get(own.lower(), own if HEX_COLOR.fullmatch(own) else WHITE)
 
 
 def _inside(word: str, opener: str) -> str:

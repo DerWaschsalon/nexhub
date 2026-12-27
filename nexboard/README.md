@@ -131,6 +131,8 @@ und die Module einschalten. Vorlagen und Voraussetzungen stehen als Tabellen in 
 | AION 2 · Dungeon-Runs | Discord-Webhook, Vorschau, Namen der Mitspieler | Kampfdaten |
 | PoE 1 · Spiel | Path of Exile: läuft das Spiel, welches Client.txt gelesen wird | – |
 | PoE 1 · Leveling-Guide | Leveling-Guide: aktueller Schritt mit Layout-Bildern, Bedienung, PoB-Import, Händler-Suchtexte | PoE 1 · Spiel |
+| PoE 2 · Spiel | wie PoE 1 · Spiel, für Path of Exile 2 | – |
+| PoE 2 · Leveling-Guide | Leveling-Guide: aktueller Schritt mit Layout-Bildern, Bedienung, Stufenempfehlung | PoE 2 · Spiel |
 | NexHub | Dieses NexBoard mit einem Konto im NexHub koppeln | – |
 | Updates | Stand von Repo und A2Tools-Kern, Aktualisieren | – |
 
@@ -361,8 +363,9 @@ speichert sie nur lokal (`runs-state.json`). In der Web-UI lassen sie sich von H
 
 ## Path of Exile
 
-Zwei Module, beide für PoE 1; PoE 2 ist vorbereitet (`poe/games.py` kennt beide Spiele, ein PoE-2-Modul ist
-eine Unterklasse mit `game = POE2`).
+Je Spiel zwei Module, für PoE 1 und PoE 2 dieselben Klassen. Was die Spiele unterscheidet, steht in
+`poe/games.py` (Installation) und `poe/leveling/edition.py` (Startzone, XP-Regeln, Einstellungen), die Daten je
+Spiel in `poe/leveling/data/`.
 
 - **PoE 1 · Spiel** (`modules/poe_client.py`, `poe/session.py`): erkennt das laufende Spiel am Installationsordner
   in der Befehlszeile (PoE 1 und 2 heißen beide `PathOfExile…exe`), liest daraus `logs/Client.txt` (sonst die
@@ -376,6 +379,10 @@ eine Unterklasse mit `game = POE2`).
   man steht. Die Web-Seite zeigt denselben Schritt mit Symbolen und Layout-Bildern, Suchtexte für Händler
   (Strg+F im Spiel) und nimmt PoB-Code, pobb.in-Link oder einen eigenen Guide (Exile-UI-JSON) an.
   Stand: `~/.local/share/deckbar/poe1/leveling.json`, Einstellungen: `poe1.leveling.yaml`.
+- **PoE 2 · Spiel** und **PoE 2 · Leveling-Guide**: dasselbe für PoE 2 (Dateien unter `poe2`). Der Guide hängt dort
+  nicht vom Build ab, deshalb gibt es keinen PoB-Import; mit „Stufenempfehlungen“ steht die empfohlene Stufe zur
+  Zone in der Kopfzeile („Soll 2 | 4“ = beim Betreten und Verlassen). Beide Guides teilen sich die Kachel
+  `guide`: sie gehört dem Spiel, das läuft (`poe/guide_tile.py`).
 
 Seiten anfordern dürfen alle Module über das Bus-Thema `deck.page` (`core/devices.py`, `follow_module_page`):
 die Leiste wechselt nur beim Anfordern und Freigeben, wer selbst wegwischt, bleibt dort.

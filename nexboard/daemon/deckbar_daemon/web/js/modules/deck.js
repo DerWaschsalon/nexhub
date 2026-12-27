@@ -14,6 +14,8 @@ const TYPE_NAMES = { button: "Button", toggle: "Toggle", slider: "Slider", media
 // Icon für Kacheln ohne eigenes Icon (Liste im Editor)
 const TYPE_ICONS = { media: "music", dps: "flash", claude: "chart-bar", guide: "format-list-bulleted" };
 const BUILTIN_KEYS = ["mic_muted", "out_muted", "playing", "out_volume", "mic_volume", "art_url", "dps", "dps_active", "claude", "guide", "update_available"];
+// Beide Guides teilen sich eine Kachel; sie zeigt das Spiel, das läuft
+const GUIDE_MODULES = ["poe1.leveling", "poe2.leveling"];
 const EXTRA_NAMES = { pct: "Anteil in %", dmg: "Gesamtschaden", none: "nichts" };
 // Vorschau im Bearbeiten-Modus, solange das Meter nichts liefert
 const DPS_DEMO = { target: "Beispiel-Boss", time: 92, hp: 37.4, rows: [
@@ -39,11 +41,11 @@ const TEMPLATES = [
   { name: "Hotkey", icon: "keyboard", item: { label: "Hotkey", icon: "keyboard", action: { do: "hotkey", keys: "ctrl+shift+m" } } },
   { name: "Befehl", icon: "console", item: { label: "Befehl", icon: "console", action: { do: "shell", cmd: "notify-send NexBoard Hallo" } } },
   { name: "Seite wechseln", icon: "chevron-right", item: { label: "Mehr", icon: "chevron-right", nav: "" } },
-  { name: "AION 2 DPS-Meter", icon: "flash", item: { type: "dps" }, needs: "aion2.dps" },
+  { name: "AION 2 DPS-Meter", icon: "flash", item: { type: "dps" }, needs: ["aion2.dps"] },
   { name: "Claude-Nutzung", icon: "chart-bar", item: { type: "claude", w: 2 } },
   // Leuchtet, wenn NexBoard, A2Tools oder die Firmware der Leiste neuer zu haben ist (Modul Updates)
-  { name: "Update verfügbar", icon: "bell", item: { type: "toggle", label: "Update", icon: "check", icon_on: "bell", bind: "update_available", style: "warning" }, needs: "updates" },
-  { name: "PoE Leveling-Guide", icon: "gamepad-variant", item: { type: "guide" }, needs: "poe1.leveling" },
+  { name: "Update verfügbar", icon: "bell", item: { type: "toggle", label: "Update", icon: "check", icon_on: "bell", bind: "update_available", style: "warning" }, needs: ["updates"] },
+  { name: "PoE Leveling-Guide", icon: "gamepad-variant", item: { type: "guide" }, needs: GUIDE_MODULES },
 ];
 
 const ACTION_FIELDS = {
@@ -268,7 +270,7 @@ function renderGuide(it) {
   const part = (name, gl) => el("span", { class: "mini", text: g(gl), onclick: (e) => {
     if (D.mode === "test") { e.stopPropagation(); sendEvent({ event: "button_press", item: it.id, part: name }); }
   } });
-  const msg = !gd ? (modOn("poe1.leveling") ? "Warte auf den Guide …" : "Modul „Leveling-Guide“ ist aus") : gd.msg;
+  const msg = !gd ? (GUIDE_MODULES.some(modOn) ? "Warte auf den Guide …" : "Modul „Leveling-Guide“ ist aus") : gd.msg;
   return el("div", { class: "guide" },
     el("div", { class: "hd" }, el("span", { class: "h", text: gd?.head || "Leveling-Guide" }), el("span", { class: "st", text: gd?.step || "" }),
       part("back", "chevron-left"), part("next", "chevron-right")),
@@ -396,7 +398,7 @@ function pageCard() {
 
 /* ================================================================ Kachel-Liste */
 function itemsCard() {
-  const menu = el("div", { class: "menu", hidden: true }, TEMPLATES.filter((t) => !t.needs || modOn(t.needs)).map((t) =>
+  const menu = el("div", { class: "menu", hidden: true }, TEMPLATES.filter((t) => !t.needs || t.needs.some(modOn)).map((t) =>
     el("button", { type: "button", onclick: () => { addItem(t.item); menu.hidden = true; } }, el("span", { class: "ic", text: g(t.icon) }), t.name)));
   const add = button("Hinzufügen", (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; }, "primary sm", "plus");
   const closer = (e) => { if (!menu.contains(e.target)) menu.hidden = true; };
@@ -513,7 +515,7 @@ function renderProps() {
     return;
   }
   if (type === "guide") {
-    parts.push(el("p", { class: "hint small", style: "margin-top:14px", text: "Zeigt den aktuellen Schritt des Leveling-Guides (Modul „PoE 1 · Leveling-Guide“): links zurück, rechts weiter, rechts lange halten springt zur Zone, in der du gerade stehst." }));
+    parts.push(el("p", { class: "hint small", style: "margin-top:14px", text: "Zeigt den aktuellen Schritt des Leveling-Guides (Module „PoE 1 · Leveling-Guide“ und „PoE 2 · Leveling-Guide“, es zeigt das laufende Spiel): links zurück, rechts weiter, rechts lange halten springt zur Zone, in der du gerade stehst." }));
     fill(box, ...parts);
     return;
   }

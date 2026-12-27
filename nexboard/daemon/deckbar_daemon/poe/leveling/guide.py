@@ -71,7 +71,7 @@ class GuideBuilder:
 
     # ------------------------------------------------------------ welche Gems
     def _wanted_gems(self, build: PobBuild | None) -> list[str]:
-        gems = [QUICKSILVER] if self.options.league_start else []
+        gems = [QUICKSILVER] if self.options.league_start and QUICKSILVER in self.data.gems else []
         if not build:
             return gems
         wanted = buyable_gems(build)

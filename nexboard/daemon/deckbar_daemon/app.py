@@ -39,8 +39,8 @@ from .modules.effects import EffectsModule
 from .modules.hub import HubModule
 from .modules.overlay import OverlayModule
 from .modules.plugins import PluginsModule
-from .modules.poe_client import PoeClientModule
-from .modules.poe_leveling import PoeLevelingModule
+from .modules.poe_client import Poe1ClientModule, Poe2ClientModule
+from .modules.poe_leveling import Poe1LevelingModule, Poe2LevelingModule
 from .modules.radar import FieldBossModule, RadarModule, WarningsModule
 from .modules.runs import RunsModule
 from .modules.schedule import ScheduleModule
@@ -55,6 +55,7 @@ from .runs import SETTINGS_FILE as runs_settings_file
 from .runs import DungeonRuns
 from .schedule import Schedule
 from .setup import Checks, Setup
+from .poe.guide_tile import GuideTile
 from .state import State
 from .updates import Updates
 
@@ -83,7 +84,9 @@ class NexBoard:
                               mdns and settings.mdns)
         self.radar_module = RadarModule(ctx, self.live, self.radar)
         effects = EffectsModule(ctx, self.live, ActiveEffects(self.dps.capture))
-        poe1 = PoeClientModule(ctx, self.live, config_dir)
+        poe1 = Poe1ClientModule(ctx, self.live, config_dir)
+        poe2 = Poe2ClientModule(ctx, self.live, config_dir)
+        guide_tile = GuideTile(self.state)
         updates = UpdatesModule(ctx, self.live, Updates(state_path=config_dir / "updates-state.json"), self.state,
                                 lambda: [d.fw for d in self.bar.devices.devices])
         self.bar.devices.listeners.append(updates.show_on_bar)  # Firmware der Leiste erst nach dem Verbinden
@@ -100,7 +103,9 @@ class NexBoard:
             FieldBossModule(ctx, self.live, self.radar),
             effects,
             poe1,
-            PoeLevelingModule(ctx, self.live, self.state, poe1.session, config_dir),
+            Poe1LevelingModule(ctx, self.live, guide_tile, poe1.session, config_dir),
+            poe2,
+            Poe2LevelingModule(ctx, self.live, guide_tile, poe2.session, config_dir),
             HubModule(ctx, self.live, self.hub),
             updates,
         ]
