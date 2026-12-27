@@ -3,20 +3,21 @@ import base64
 import zlib
 from pathlib import Path, PureWindowsPath
 
+import pytest
 from nexcore.settings import SettingsStore
 from nexproto.device import guide_icon
 
 from deckbar_daemon.poe.client_log import ClientLog, LevelUp, LoginScreen, ZoneEntered, parse_line
 from deckbar_daemon.poe.games import POE1, POE2, RunningGame, linux_path, steam_libraries
 from deckbar_daemon.poe.leveling import pob
-from deckbar_daemon.poe.leveling.data import default_guide, load
+from deckbar_daemon.poe.leveling.data import default_guide, layouts, load
 from deckbar_daemon.poe.leveling.device_view import device_line
-from deckbar_daemon.poe.leveling.experience import experience
+from deckbar_daemon.poe.leveling.edition import POE1_LEVELING, POE2_LEVELING, Edition
+from deckbar_daemon.poe.leveling.experience import POE2_XP, experience
 from deckbar_daemon.poe.leveling.guide import GuideBuilder
 from deckbar_daemon.poe.leveling.leveling import Leveling
 from deckbar_daemon.poe.leveling.markup import AREA_COLOR, KILL_COLOR, PageRenderer, Where
 from deckbar_daemon.poe.leveling.search import gem_search
-from deckbar_daemon.poe.leveling.settings import LevelingSettings
 from deckbar_daemon.poe.leveling.terms import Options, Page
 from deckbar_daemon.poe.leveling.tracker import Tracker
 
@@ -26,9 +27,9 @@ ZONE = '2026/11/18 20:49:39 4433661 1186a803 [DEBUG Client 308] Generating level
 LEVEL = "2026/11/18 20:52:28 4602289 cffb06be [INFO Client 308] : Hero (Marauder) is now level 3"
 
 
-def leveling(tmp_path: Path, state: Path | None = None) -> Leveling:
-    store = SettingsStore(tmp_path / "poe1.leveling.yaml", LevelingSettings)
-    return Leveling(store, state or tmp_path / "leveling.json")
+def leveling(tmp_path: Path, state: Path | None = None, edition: Edition = POE1_LEVELING) -> Leveling:
+    store = SettingsStore(tmp_path / f"{edition.game.id}.leveling.yaml", edition.settings)
+    return Leveling(store, state or tmp_path / "leveling.json", edition)
 
 
 def build(char_class: str, *gems: tuple[str, bool]) -> pob.PobBuild:
@@ -92,13 +93,13 @@ def test_client_log_reads_only_new_complete_lines(tmp_path):
 
 # ---------------------------------------------------------------- Guide
 def test_build_gems_become_rewards_and_purchases():
-    guide = GuideBuilder(load(), Options(), build("witch", ("frostblink", False), ("added fire damage", True)),
-                         {}).build(default_guide())
+    guide = GuideBuilder(load("poe1"), Options(), build("witch", ("frostblink", False), ("added fire damage", True)),
+                         {}).build(default_guide("poe1"))
     lines = [line for page in guide.pages for line in page.lines]
     assert any("take:" in line and "frostblink" in line for line in lines) or "buy gem: frostblink" in lines
     assert any(line.startswith("buy gem: added fire damage support") for line in lines)
     assert guide.gems_left == []
-    plain = GuideBuilder(load(), Options(), None, {}).build(default_guide())
+    plain = GuideBuilder(load("poe1"), Options(), None, {}).build(default_guide("poe1"))
     assert not any("take:" in line for page in plain.pages for line in page.lines)
 
 
@@ -125,13 +126,13 @@ def test_tracker_advances_on_target_zone_after_grace():
 
 def test_render_colors_and_device_markup():
     lines = ["kill hillock", "(img:waypoint) to areaid1_2_town", "(hint)__ (color:0077FF)fireball"]
-    out = PageRenderer(load(), Options(), set()).render(lines, Where(act=1))
+    out = PageRenderer(load("poe1"), Options(), set()).render(lines, Where(act=1))
     kill, area = out.lines[0].segments[1], out.lines[1].segments[-1]
     assert (kill.text, kill.color) == ("hillock", KILL_COLOR)
     assert area.color == AREA_COLOR and area.text.startswith("A2 | ")
     assert [line.bullet for line in out.lines] == ["step", "step", "hint"]
     assert device_line(out.lines[1]).startswith(f"• {guide_icon('waypoint')} to #FEC076 A2 | ")
-    buy = PageRenderer(load(), Options(), set()).render(["talk", "buy gem: frostblink", "go"], Where())
+    buy = PageRenderer(load("poe1"), Options(), set()).render(["talk", "buy gem: frostblink", "go"], Where())
     assert [s.text for s in buy.lines[1].segments] == ["buy gems: ", "frostblink"] and buy.buy_gems == ["frostblink"]
 
 
@@ -141,7 +142,7 @@ def test_pob_code_and_pobbin():
            '<Gem nameSpec="Added Fire Damage" gemId="Metadata/Items/Gems/SupportGemAddedFire"'
            ' skillId="SupportAddedFireDamage"/></Skill></SkillSet></Skills></PathOfBuilding>')
     code = base64.urlsafe_b64encode(zlib.compress(xml.encode())).decode()
-    b = pob.parse(pob.decode(code), set(load().gems))
+    b = pob.parse(pob.decode(code), set(load("poe1").gems))
     assert (b.char_class, b.ascendancies, b.bandit) == ("witch", ["elementalist"], "alira")
     assert b.skill_sets[0].title == "early"
     assert [g.key for g in b.skill_sets[0].groups[0].gems] == ["fireball", "added fire damage support"]
@@ -159,7 +160,7 @@ def test_experience_and_vendor_search():
     assert experience(10, 30, in_town=True).percent == 100
     xp = experience(32, 20)
     assert (xp.low, xp.high) == (27, 37)
-    chunks = gem_search([f"gem number {i}" for i in range(40)], load())
+    chunks = gem_search([f"gem number {i}" for i in range(40)], load("poe1"))
     assert len(chunks) > 1 and all(len(c) <= 250 and c.startswith("^(") for c in chunks)
 
 
@@ -191,7 +192,7 @@ def test_only_game_lines_count():
 
 
 def test_act_first_match_and_sticky(tmp_path):
-    assert load().act_of("Labyrinth_Airlock") == 3  # steht in Akt 3, 4, 7 und 10; das Original nimmt den ersten
+    assert load("poe1").act_of("Labyrinth_Airlock") == 3  # steht in Akt 3, 4, 7 und 10; das Original nimmt den ersten
     lv = leveling(tmp_path)
     lv.on_zone(ZoneEntered("1_3_town", 30, live=False))
     lv.on_zone(ZoneEntered("HideoutForest", 60, live=False))
@@ -228,3 +229,50 @@ def test_switch_to_known_character_and_old_state_file(tmp_path):
 
 def test_experience_shows_levels_outside_safe_zone():
     assert experience(10, 16).text() == "34 % (+3)" and experience(10, 4).text() == "34 % (-3)"
+
+
+# ---------------------------------------------------------------- PoE 2
+def test_poe2_guide_follows_zones_and_shows_recommendation(tmp_path):
+    lv = leveling(tmp_path, edition=POE2_LEVELING)
+    lv.store.save(lv.settings.model_copy(update={"level_hints": True}))
+    lv.on_zone(ZoneEntered("G1_1", 1))
+    lv.on_level(LevelUp("Neu", "Warrior", 2))  # Startzone: der eigene Charakter
+    assert lv.character == "Neu"
+    lv.on_zone(ZoneEntered("G1_town", 15))  # im Log steht das G groß
+    lv.tracker.last_manual = float("-inf")
+    assert lv.tracker.progress == 1
+    lv.on_zone(ZoneEntered("G1_5", 5))
+    assert lv.device()["head"] == "A1 · Lv 2 · Soll 2 | 4 · XP 100 %"
+    assert lv.data.act_of("G3_99") == 3 and lv.data.act_name(7) == "Epilog"  # Nebenzone, die nicht in der Liste steht
+
+
+def test_poe2_every_page_renders_without_leftover_markup():
+    """Jede Farbe, jedes Symbol und jede Zone des Guides ist bekannt (fällt nach einem Daten-Update auf)."""
+    data = load("poe2")
+    for league_start in (True, False):
+        options = Options(league_start=league_start)
+        tracker = Tracker([Page.from_raw(raw) for raw in default_guide("poe2")], options)
+        renderer = PageRenderer(data, options, set(layouts("poe2")))
+        while True:
+            for line in renderer.render(tracker.lines, Where()).lines:
+                text = device_line(line)
+                assert not any(rest in text for rest in ("areaid", "(img", "(color", "(quest:", "(hint)")), text
+                assert all(guide_icon(s.image) for s in line.segments if s.image), line
+                assert all(len(s.color) == 6 for s in line.segments), line
+            if not tracker.next():
+                break
+
+
+def test_poe2_import_takes_guides_but_no_builds(tmp_path):
+    lv = leveling(tmp_path, edition=POE2_LEVELING)
+    with pytest.raises(pob.PobError, match="eigener Guide"):
+        lv.import_code("eNrtabc")
+    assert lv.import_code('[[["enter areaidg1_2"]]]') == "guide" and lv.view()["steps"] == 1
+    assert lv.view()["builds"] is False and lv.view()["gems_left"] == []
+
+
+def test_poe2_experience_has_no_safe_zone_below():
+    assert experience(20, 20, rules=POE2_XP).percent == 100 and experience(20, 24, rules=POE2_XP).percent == 100
+    below = experience(20, 17, rules=POE2_XP)
+    assert below.low == 20 and below.beyond == -3 and below.percent < 100
+    assert experience(20, 17).percent == 100  # PoE 1: noch in der sicheren Zone

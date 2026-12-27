@@ -27,7 +27,6 @@ QUEST = re.compile(r"<([^>]*)>")
 
 BANDITS = ("none", "alira", "kraityn", "oak")
 STAT_COLORS = ("D81C1C", "00BF40", "0077FF")  # Stärke, Geschick, Intelligenz
-ACT_NAMES = {act: f"A{act}" for act in range(1, 11)} | {11: "Epilog"}
 
 
 @dataclass

@@ -6,6 +6,7 @@ Registry von nexcore hängt. Die Komponenten selbst werden mit ihrem Bereich neu
 CATEGORIES = {
     "aion2": "AION 2",
     "poe1": "Path of Exile",
+    "poe2": "Path of Exile 2",
     "bar": "Touch-Leiste",
     "share": "NexHub",
     "system": "System",

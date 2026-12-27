@@ -1,13 +1,14 @@
-"""Modul PoE 1 · Leveling-Guide: der Act Tracker von Exile-UI auf der Touch-Leiste und in der Web-UI.
+"""Module PoE 1 · und PoE 2 · Leveling-Guide: der Act Tracker von Exile-UI auf der Touch-Leiste und in der Web-UI.
 
-Die Leiste zeigt den aktuellen Schritt auf der Guide-Kachel und springt auf ihre Seite, solange PoE läuft
-und der Guide nicht zu Ende ist. Tippen links = zurück, rechts = weiter, rechts lange = zur aktuellen Zone.
+Die Leiste zeigt den aktuellen Schritt auf der Guide-Kachel (beide Spiele teilen sie sich, GuideTile) und
+springt auf ihre Seite, solange PoE läuft und der Guide nicht zu Ende ist.
+Tippen links = zurück, rechts = weiter, rechts lange = zur aktuellen Zone.
 """
 from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import aiohttp
 from aiohttp import web
@@ -19,13 +20,12 @@ from ..core.http import ok, read_object
 from ..core.live import LiveHub
 from ..core.topics import DECK_PAGE, GAME_STARTED, GAME_STOPPED, POE_LOG, TILE_EVENT, TileEvent
 from ..poe.client_log import LevelUp, LoginScreen, ZoneEntered
-from ..poe.games import POE1
+from ..poe.guide_tile import GuideTile
 from ..poe.leveling import pob
 from ..poe.leveling.data import DATA_DIR
+from ..poe.leveling.edition import POE1_LEVELING, POE2_LEVELING, Edition
 from ..poe.leveling.leveling import Leveling
-from ..poe.leveling.settings import LevelingSettings
 from ..poe.session import GameState, PoeLogMessage
-from ..state import State
 from .base import WebModule
 
 POBBIN_TIMEOUT_S = 10
@@ -36,22 +36,17 @@ COMMANDS = ("next", "back", "skip", "reset")
 
 
 class PoeLevelingModule(WebModule):
-    game = POE1
-    info = ModuleInfo(
-        "poe1.leveling", "PoE 1 · Leveling-Guide", "poe1", "format-list-bulleted",
-        "Act Tracker nach Exile-UI: aktueller Schritt mit Gems aus dem PoB-Build auf der Touch-Leiste, "
-        "schaltet beim Betreten der Zielzone selbst weiter.",
-        requires=("poe1.client",), tags=("PoE 1", "Leiste"),
-    )
-    ui_key = "leveling"
+    """Gemeinsames beider Spiele; je Spiel eine Unterklasse mit edition, info und ui_key."""
+    edition: ClassVar[Edition]
 
-    def __init__(self, ctx: Context, live: LiveHub, state: State, game_state: GameState, config_dir: Path) -> None:
+    def __init__(self, ctx: Context, live: LiveHub, tile: GuideTile, game_state: GameState, config_dir: Path) -> None:
         super().__init__(ctx, live)
-        self.state = state
+        self.tile = tile
+        self.game = self.edition.game
         self.game_state = game_state
-        store = SettingsStore(config_dir / f"{self.info.id}.yaml", LevelingSettings,
+        store = SettingsStore(config_dir / f"{self.info.id}.yaml", self.edition.settings,
                               header=f"{self.info.name} – wird von der Web-UI überschrieben")
-        self.leveling = Leveling(store, ctx.paths.data / self.game.id / "leveling.json")
+        self.leveling = Leveling(store, ctx.paths.data / self.game.id / "leveling.json", self.edition)
         self.page_shown: str | None = None  # Seite, um die das Modul die Leiste gebeten hat
 
     @property
@@ -81,7 +76,7 @@ class PoeLevelingModule(WebModule):
                 await self.push()
 
     async def stop(self) -> None:
-        self.state.update(guide=None)
+        self.tile.drop(self.info.id)
         await self._ask_page(None)
 
     async def on_log(self, message: PoeLogMessage) -> None:
@@ -101,13 +96,13 @@ class PoeLevelingModule(WebModule):
 
     async def on_tile(self, event: TileEvent) -> None:
         command = TILE_COMMANDS.get((event.event, event.part or ""))
-        if event.item_type == "guide" and command:
+        if event.item_type == "guide" and command and self.tile.owner == self.info.id:
             await self.run_command(command)
 
     # ------------------------------------------------------------ Ausgabe
     async def push(self) -> None:
         """Neuer Stand an Leiste und Web-UI; die Seite der Leiste folgt Spiel und Guide."""
-        self.state.update(guide=self.leveling.device())
+        self.tile.show(self.info.id, self.leveling.device(), self.game_state.running)
         await self.changed()
         show = self.game_state.running and self.leveling.settings.active and not self.leveling.finished()
         await self._ask_page(self.leveling.settings.page if show else None)
@@ -139,7 +134,7 @@ class PoeLevelingModule(WebModule):
         router.add_post(f"{base}/default-guide", self.api_default_guide)
         router.add_put(f"{base}/gem-sources", self.api_gem_sources)
         router.add_static(f"/static/{self.game.id}/icons/", DATA_DIR / "icons")
-        router.add_static(f"/static/{self.game.id}/layouts/", DATA_DIR / "hints")
+        router.add_static(f"/static/{self.game.id}/layouts/", DATA_DIR / self.game.id / "hints")
 
     async def api_get(self, request: web.Request) -> web.Response:
         return web.json_response(self.ui_info())
@@ -188,3 +183,25 @@ class PoeLevelingModule(WebModule):
         self.leveling.set_gem_sources({str(k): v for k, v in sources.items()})
         await self.push()
         return ok(**self.ui_info())
+
+
+class Poe1LevelingModule(PoeLevelingModule):
+    edition = POE1_LEVELING
+    info = ModuleInfo(
+        "poe1.leveling", "PoE 1 · Leveling-Guide", "poe1", "format-list-bulleted",
+        "Act Tracker nach Exile-UI: aktueller Schritt mit Gems aus dem PoB-Build auf der Touch-Leiste, "
+        "schaltet beim Betreten der Zielzone selbst weiter.",
+        requires=("poe1.client",), tags=("PoE 1", "Leiste"),
+    )
+    ui_key = "poe1_leveling"
+
+
+class Poe2LevelingModule(PoeLevelingModule):
+    edition = POE2_LEVELING
+    info = ModuleInfo(
+        "poe2.leveling", "PoE 2 · Leveling-Guide", "poe2", "format-list-bulleted",
+        "Act Tracker nach Exile-UI: aktueller Schritt mit Fundorten und Stufenempfehlung auf der Touch-Leiste, "
+        "schaltet beim Betreten der Zielzone selbst weiter.",
+        requires=("poe2.client",), tags=("PoE 2", "Leiste"),
+    )
+    ui_key = "poe2_leveling"

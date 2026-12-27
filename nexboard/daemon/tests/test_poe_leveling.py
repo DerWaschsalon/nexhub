@@ -104,3 +104,19 @@ async def test_skip_lands_in_zone_then_moves_on_while_playing(client, monkeypatc
     await asyncio.sleep(0.1)
     # eine Seite weiter; Ligastart-Seiten dazwischen gelten nicht und werden übersprungen
     assert module.leveling.tracker.progress > landed and module.leveling.tracker.target_area != "1_1_4_1"
+
+
+async def test_both_guides_share_the_tile(client):
+    """Die Kachel zeigt das laufende Spiel, und Tippen erreicht nur dessen Guide."""
+    deck, poe1 = client.deck, client.module
+    poe2 = next(m for m in deck.web_modules if m.info.id == "poe2.leveling")
+    poe2.game_state = FakeGame()
+    await poe2.activate()
+    assert deck.state.values["guide"] == poe1.leveling.device()  # noch läuft keins: der erste behält sie
+    poe2.game_state.running = True
+    await deck.bus.emit(GAME_STARTED, "poe2")
+    assert deck.state.values["guide"] == poe2.leveling.device()
+    await deck.bus.emit(TILE_EVENT, TileEvent("guide", "g", "button_press", "next"))
+    assert (poe1.leveling.tracker.progress, poe2.leveling.tracker.progress) == (0, 1)
+    await poe2.deactivate()
+    assert deck.state.values["guide"] == poe1.leveling.device()

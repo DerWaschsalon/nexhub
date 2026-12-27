@@ -17,32 +17,40 @@ from ...config import ID, _Strict
 from .pob import PobBuild
 from .terms import Options
 
-log = logging.getLogger("nexboard.poe1.leveling")
+log = logging.getLogger("nexboard.poe.leveling")
 
 BANDIT_LABELS: dict[str, Any] = {"none": "Alle töten", "alira": "Alira", "kraityn": "Kraityn", "oak": "Oak"}
 
 
 class LevelingSettings(_Strict):
+    """Was für beide Spiele gilt; so reicht es für PoE 2."""
     active: bool = Field(True, title="Guide läuft",
                          description="Aus: keine Seite auf der Leiste und kein automatisches Weiterschalten")
     page: ID | None = Field("poe", title="Seite auf der Leiste",
                             description="Läuft PoE und ist der Guide nicht zu Ende, zeigt die Leiste diese Seite",
                             json_schema_extra={"choices": "pages"})
-    # Auswahl steht in der Build-Karte (Liste aus dem Log); leer = der nächste neue Charakter, der in
-    # Twilight Strand aufsteigt (Mitspieler zählen nicht)
+    # Auswahl steht in der Build-Karte (Liste aus dem Log); leer = der nächste neue Charakter, der in der
+    # Startzone aufsteigt (Mitspieler zählen nicht)
     character: str = Field("", max_length=32, json_schema_extra=HIDDEN)
     league_start: bool = Field(False, title="Ligastart",
-                               description="Schritte für einen frischen Start ohne Ausrüstung (Quicksilver, Wegpunkte)")
+                               description="Schritte für einen frischen Start ohne Ausrüstung (Wegpunkte, Händler)")
+    optionals: bool = Field(True, title="Optionale Schritte")
+    level_hints: bool = Field(False, title="Stufenempfehlungen",
+                              description="Empfohlene Stufe zur Zone bzw. zum Schritt", json_schema_extra=ADVANCED)
+
+    def options(self) -> Options:
+        return Options(league_start=self.league_start, optionals=self.optionals, level_hints=self.level_hints)
+
+
+class Poe1LevelingSettings(LevelingSettings):
+    """Dazu, was bei PoE 1 vom importierten Build abhängt."""
     bandit: Literal["none", "alira", "kraityn", "oak"] = Field(
         "none", title="Banditen", description="Wird beim PoB-Import aus dem Build übernommen",
         json_schema_extra={"labels": BANDIT_LABELS})
-    optionals: bool = Field(True, title="Optionale Schritte")
     gem_hints: bool = Field(True, title="Gems aus dem Build",
                             description="Belohnungen („take“) und Käufe („buy“) passend zum importierten Build")
     gems_all: bool = Field(False, title="Alle Quests zeigen",
                            description="Auch Quests ohne Belohnung für den Build", json_schema_extra=ADVANCED)
-    level_hints: bool = Field(False, title="Stufenempfehlungen",
-                              description="„recommended level“-Zeilen des Guides", json_schema_extra=ADVANCED)
 
     def options(self) -> Options:
         # Beim Ligastart braucht man die Gem-Hinweise immer (wie im Original)

@@ -13,41 +13,36 @@ from nexcore.settings import SettingsStore
 
 from ..client_log import LevelUp, ZoneEntered
 from . import pob
-from .data import DATA_DIR, default_guide, load
+from .data import default_guide, layouts, load
 from .device_view import device_lines
+from .edition import Edition
 from .experience import experience
 from .guide import GuideBuilder, buyable_gems
 from .markup import PageRenderer, Rendered, Where
 from .search import gem_search, item_search
 from .settings import LevelingSettings, StateFile
-from .terms import ACT_NAMES, AREA, BANDITS, Guide
+from .terms import AREA, BANDITS, Guide
 from .tracker import Tracker
 
-TWILIGHT_STRAND = "1_1_1"  # wer hier aufsteigt, ist ein neuer eigener Charakter (Autotrack im Original)
 MESSAGES = {
     "end": "Ende des Guides",
     "start": "Schon am Anfang",
     "not_ahead": "Diese Zone kommt im Guide nicht mehr vor",
     "no_zone": "Zone unbekannt – erst eine Zone betreten",
 }
-LAYOUT_DIR = DATA_DIR / "hints"
-
-
-def layout_names() -> dict[str, Path]:
-    """Layout-Bilder unter ihrem Namen im Guide („opposite corners1“)."""
-    return {file.stem.replace("_", " "): file for file in sorted(LAYOUT_DIR.glob("*.jpg"))}
 
 
 def is_town(area_id: str) -> bool:
-    return "_town" in area_id or area_id.lower().startswith("hideout")
+    return "_town" in area_id.lower() or area_id.lower().startswith("hideout")
 
 
 class Leveling:
-    def __init__(self, store: SettingsStore[LevelingSettings], state_file: Path) -> None:
+    def __init__(self, store: SettingsStore[Any], state_file: Path, edition: Edition) -> None:
+        self.edition = edition
         self.store = store
         self.state = StateFile(state_file)
-        self.data = load()
-        self.layouts = layout_names()
+        self.data = load(edition.game.id)
+        self.layouts = layouts(edition.game.id)
         self.zone: ZoneEntered | None = None  # None = Login-Bildschirm oder unbekannt
         self.act = 0  # letzter Kampagnen-Akt: bleibt in Versteck, Labyrinth und Liga-Zonen stehen (wie im Original)
         self.levels: dict[str, LevelUp] = {}  # letzte Stufe je Charakter, auch von Mitspielern
@@ -71,7 +66,7 @@ class Leveling:
         profile = self.state.character(self.character)
         options = self.settings.options()
         custom = self.state.value.custom_guide
-        raw = [page for act in custom for page in act] if custom else default_guide()
+        raw = [page for act in custom for page in act] if custom else default_guide(self.edition.game.id)
         self.guide = GuideBuilder(self.data, options, profile.build, profile.gem_sources).build(raw)
         self.tracker = Tracker(self.guide.pages, options, profile.progress)
 
@@ -96,12 +91,12 @@ class Leveling:
 
     def on_level(self, up: LevelUp) -> None:
         """Aufstiege kommen auch für Mitspieler. Eigener Charakter ist der eingestellte; ohne Einstellung der
-        erste, der in Twilight Strand aufsteigt. Steigt ein Charakter auf, für den es schon einen Stand gibt,
+        erste, der in der Startzone aufsteigt. Steigt ein Charakter auf, für den es schon einen Stand gibt,
         spielt man offenbar ihn: dann wird gewechselt."""
         self.levels[up.character] = up
         if up.character == self.character:
             return
-        new_here = not self.character and up.live and self.zone and self.zone.area_id == TWILIGHT_STRAND
+        new_here = not self.character and up.live and self.zone and self.zone.area_id.lower() == self.edition.start_area
         if new_here or up.character in self.state.value.characters:
             self.select(up.character)
 
@@ -146,6 +141,9 @@ class Leveling:
         text = code.strip()
         if text.startswith("["):
             return self._import_guide(text)
+        if not self.data.gems:
+            raise pob.PobError(f"{self.edition.game.name}: der Guide hängt nicht vom Build ab, "
+                               "hier geht nur ein eigener Guide (JSON aus Exile-UI)")
         build = pob.parse(pob.decode(text), set(self.data.gems))
         self.state.save_character(self.character, build=build)
         bandit = build.bandit if build.bandit in BANDITS else "none"
@@ -186,19 +184,22 @@ class Leveling:
 
     def _header(self) -> dict[str, Any]:
         up, zone = self.level(), self.zone
-        out: dict[str, Any] = {"act": ACT_NAMES.get(self.act, ""), "zone": "", "level": up.level if up else None,
-                               "character": self.character, "xp": None}
+        out: dict[str, Any] = {"act": self.data.act_name(self.act), "zone": "", "recommended": "",
+                               "level": up.level if up else None, "character": self.character, "xp": None}
         if zone:
             area = self.data.areas.get(zone.area_id.lower())
             out["zone"] = area.name if area else zone.area_id
+            if area and self.settings.level_hints:
+                out["recommended"] = area.recommendation
         if up and zone:
-            out["xp"] = experience(up.level, zone.area_level, is_town(zone.area_id))
+            out["xp"] = experience(up.level, zone.area_level, is_town(zone.area_id), self.edition.xp)
         return out
 
     def device(self) -> dict[str, Any]:
         """Inhalt der Guide-Kachel (state.guide)."""
         head = self._header()
         parts = [head["act"], f"Lv {head['level']}" if head["level"] else "",
+                 f"Soll {head['recommended']}" if head["recommended"] else "",
                  f"XP {head['xp'].text()}" if head["xp"] else ""]
         return {"head": " · ".join(p for p in parts if p),
                 "step": f"{self.tracker.progress + 1}/{len(self.guide.pages)}",
@@ -216,6 +217,7 @@ class Leveling:
             "step": self.tracker.progress + 1, "steps": len(self.guide.pages), "message": self.message,
             "lines": [{"bullet": line.bullet, "segments": [vars(s) for s in line.segments]}
                       for line in rendered.lines],
+            "builds": bool(self.data.gems),  # hängt der Guide vom Build ab (PoE 1)?
             "search": gem_search(rendered.buy_gems, self.data) + item_search(rendered.buy_items),
             "build": profile.build.model_dump() if profile.build else None,
             "build_search": gem_search(self._build_gems(), self.data),

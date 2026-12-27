@@ -14,8 +14,8 @@ import runs from "./modules/aion2-runs.js";
 import radar, { fieldBosses, warnings } from "./modules/aion2-radar.js";
 import schedule from "./modules/aion2-schedule.js";
 import plugins from "./modules/aion2-plugins.js";
-import poe1Client from "./modules/poe1-client.js";
-import poe1Leveling from "./modules/poe1-leveling.js";
+import poeClient from "./modules/poe-client.js";
+import poeLeveling from "./modules/poe-leveling.js";
 import hub from "./modules/hub.js";
 import updates from "./modules/updates.js";
 
@@ -25,17 +25,18 @@ export const BRAND = "NexBoard";
 const UI = {
   "aion2.overlay": overlay, "aion2.warnings": warnings, "aion2.radar": radar, "aion2.field_bosses": fieldBosses,
   "aion2.schedule": schedule, "aion2.dps": dps, "aion2.effects": { pages: [], home: "aion2.dps" }, "aion2.plugins": plugins,
-  "poe1.leveling": poe1Leveling, "poe1.client": poe1Client, deck, "aion2.runs": runs, hub, updates,
+  "poe1.leveling": poeLeveling("poe1"), "poe1.client": poeClient("poe1", "Path of Exile"),
+  "poe2.leveling": poeLeveling("poe2"), "poe2.client": poeClient("poe2", "Path of Exile 2"), deck, "aion2.runs": runs, hub, updates,
 };
 // Seiten-ID → { page, mid }; die erste Seite eines Moduls trägt meist seine ID
 const PAGES = new Map(Object.entries(UI).flatMap(([mid, ui]) => ui.pages.map((page) => [page.id, { page, mid }])));
 // Module ohne eigene Seite nennen die Seite, auf der sie stehen (home)
 const firstPage = (mid) => UI[mid]?.pages[0]?.id ?? UI[mid]?.home ?? mid;
 // In der Gruppe eines Spiels steht dessen Name nicht noch einmal vor jeder Seite
-const shortName = (m) => m.name.replace(/^(AION 2|PoE 1) · /, "");
+const shortName = (m) => m.name.replace(/^(AION 2|PoE 1|PoE 2) · /, "");
 // Bereiche mit einem Spiel dahinter und die Symbole der aufklappbaren Gruppen
-const GAMES = ["aion2", "poe1"];
-const GROUP_ICON = { aion2: "sword-cross", poe1: "gamepad-variant", system: "cog" };
+const GAMES = ["aion2", "poe1", "poe2"];
+const GROUP_ICON = { aion2: "sword-cross", poe1: "gamepad-variant", poe2: "gamepad-variant", system: "cog" };
 const NAV_OPEN_KEY = "nexboard.nav.open";
 const SYSTEM = [
   { id: "setup", name: "Einrichtung", icon: "star-four-points" },

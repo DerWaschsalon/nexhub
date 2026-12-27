@@ -38,7 +38,10 @@ GUIDE_LINE_MAX = 240
 # Symbole im Guide-Text: Zeichen ab U+E000 (privater Bereich), die Kachel zeichnet dafür das Bild
 # gleichen Namens aus nexboard/daemon/deckbar_daemon/poe/leveling/data/icons (tools/gen_assets.py)
 GUIDE_ICONS = ("0", "1", "2", "3", "4", "5", "6", "7", "waypoint", "portal", "town", "hideout", "lab", "craft",
-               "in-out2", "skip", "quest", "arena", "help")
+               "in-out2", "skip", "quest", "arena", "help",
+               # ab hier PoE 2
+               "checkpoint", "quest_2", "support", "support2", "skill", "skill2", "spirit2", "exa", "artificer",
+               "alch", "regal", "trans", "gcp", "jeweller", "rune", "b-rune", "ring", "flasks", "town2")
 GUIDE_ICON_FIRST = 0xE000
 GUIDE_ICON_HEIGHT = 20  # px, passend zur Schrift der Kachel (Inter 17)
 LONG_PRESS_MS = 600
